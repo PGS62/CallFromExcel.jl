@@ -2,7 +2,7 @@
 ,"WindowToActivate","GIF8.xlsm",,,,
 ,"Keys","DelayBetween","DelayAfter","OtherCommand",,"GIFMaker - Hints"
 ,"{HOME}",0.05,0,,,"Use in conjunction with ScreenToGif.exe"
-,"Object handles: 50 million random numbers, kept in Julia~",0.05,1,,,"This workbook must be open in a separate Excel instance from the instance that's being recorded."
+,"Object handles: 100 million random numbers, kept in Julia~",0.05,1,,,"This workbook must be open in a separate Excel instance from the instance that's being recorded."
 ,"{DOWN 2}",0.05,0,,,"Launch ScreenToGiF.exe, click the ""Record"" button"
 ,"Julia code, evaluated by JuliaEval below:~",0.05,1,,,"Click the ""Record"" button."
 ,"{DOWN}",0.05,0,,,"Position the recording area as required."
@@ -18,7 +18,7 @@
 ,"^{HOME}{DOWN}",0.05,0,,,
 ,"σ~",0.05,0,,,
 ,"{RIGHT}{UP}",0.05,0,,,
-,"50000000~",0.05,0,,,
+,"100000000~",0.05,0,,,
 ,"{DOWN}1~",0.05,0,,,
 ,"^{HOME}{DOWN 2}",0.05,0,,,
 ,"sample~",0.05,0,,,
@@ -42,10 +42,10 @@
 ,"counts~",0.05,0,,,
 ,"{DOWN 2}{LEFT}-4{DOWN}-3.5{DOWN}-3{DOWN}-2.5{DOWN}-2{DOWN}-1.5{DOWN}-1{DOWN}-0.5{DOWN}0{DOWN}0.5{DOWN}1{DOWN}1.5{DOWN}2{DOWN}2.5{DOWN}3{DOWN}3.5{DOWN}4",0.05,0,,,
 ,"{UP 16}{RIGHT}",0.05,0,,,
-,"=jl.histogram(sample,E10:E26)~",0.05,1,,,
-,,,,,,
-,,,,,,
-,,,,,,
+,"=jl.histogram(sample,E10:E26)~",0.05,3,,,
+,"{LEFT 4}{DOWN}",,,,,
+,"2~",,,,,
+,"{F9}",,,,,
 ,,,,,,
 ,,,,,,
 ,,,,,,

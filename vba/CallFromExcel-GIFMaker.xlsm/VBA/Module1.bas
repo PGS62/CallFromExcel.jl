@@ -3,6 +3,44 @@ Option Explicit
 Private Declare PtrSafe Function QueryPerformanceFrequency Lib "kernel32" (lpFrequency As Currency) As Long
 Private Declare PtrSafe Function QueryPerformanceCounter Lib "kernel32" (lpPerformanceCount As Currency) As Long
 
+Private Declare PtrSafe Function SendInput Lib "user32" (ByVal nInputs As Long, pInputs As Any, ByVal cbSize As Long) As Long
+
+#If Win64 Then
+Private Const INPUT_SIZE As Long = 40   ' sizeof(INPUT) on 64-bit
+Private Const KI_OFFSET As Long = 8     ' offset of the KEYBDINPUT within INPUT
+#Else
+Private Const INPUT_SIZE As Long = 28
+Private Const KI_OFFSET As Long = 4
+#End If
+
+' Types one character, whatever the keyboard layout, via SendInput with KEYEVENTF_UNICODE
+' (key down, then key up). For characters Application.SendKeys can't send, such as Greek letters.
+Sub SendUnicodeChar(ch As String)
+    Dim b() As Byte
+    Dim code As Long
+    ReDim b(0 To 2 * INPUT_SIZE - 1)
+    code = AscW(ch) And &HFFFF&
+    b(0) = 1                                   ' INPUT_KEYBOARD
+    b(KI_OFFSET + 2) = code And &HFF           ' wScan = the UTF-16 code unit
+    b(KI_OFFSET + 3) = code \ 256
+    b(KI_OFFSET + 4) = 4                       ' KEYEVENTF_UNICODE
+    b(INPUT_SIZE) = 1
+    b(INPUT_SIZE + KI_OFFSET + 2) = code And &HFF
+    b(INPUT_SIZE + KI_OFFSET + 3) = code \ 256
+    b(INPUT_SIZE + KI_OFFSET + 4) = 6          ' KEYEVENTF_UNICODE Or KEYEVENTF_KEYUP
+    SendInput 2, b(0), INPUT_SIZE
+End Sub
+
+
+
+
+
+
+
+
+
+
+
 
 ' -----------------------------------------------------------------------------------------------------------------------
 ' Procedure : sElapsedTime
@@ -29,7 +67,7 @@ End Function
 
 Function AddCurleys(x As String)
 1     Select Case x
-      Case "=", "(", ")", "+", "-", "*"
+      Case "=", "(", ")", "+", "-", "*", "[", "]"
 2     AddCurleys = "{" & x & "}"
 3     Case Else
 4     AddCurleys = x
@@ -50,52 +88,57 @@ Sub MakeGIF()
           
 
 1         On Error GoTo ErrHandler
-Set shInstructions = ActiveSheet
-2         AppActivate shInstructions.Range("WindowToActivate").Value
-3         shInstructions.Calculate
-4         With shInstructions.Range("keys")
-5             Keys = Range(.Offset(0, 0), .Offset(-1, 0).End(xlDown)).Value
-6         End With
+2         Set shInstructions = ActiveSheet
+3         AppActivate shInstructions.Range("WindowToActivate").Value
+4         shInstructions.Calculate
+5         With shInstructions.Range("keys")
+6             Keys = Range(.Offset(0, 0), .Offset(-1, 0).End(xlDown)).Value
+7         End With
 
-7         For i = 1 To UBound(Keys, 1)
-8             DelayAfter = shInstructions.Range("DelayAfter").Offset(i - 1).Value
-9             DelayBetween = shInstructions.Range("DelayBetween").Offset(i - 1).Value
-10            OtherCommand = shInstructions.Range("OtherCommand").Offset(i - 1).Value
-11            Key = Keys(i, 1)
+8         For i = 1 To UBound(Keys, 1)
+9             DelayAfter = shInstructions.Range("DelayAfter").Offset(i - 1).Value
+10            DelayBetween = shInstructions.Range("DelayBetween").Offset(i - 1).Value
+11            OtherCommand = shInstructions.Range("OtherCommand").Offset(i - 1).Value
+12            Key = Keys(i, 1)
 
-12            If InStr(Key, "{") > 0 Then
-13                Application.SendKeys Keys(i, 1)
-14            Else
-15                For j = 1 To Len(Key)
-16                    Application.SendKeys AddCurleys(Mid$(Key, j, 1))
-17                    If DelayBetween > 0 Then
-18                        t1 = sElapsedTime()
-19                        While sElapsedTime() < t1 + DelayBetween
-20                            DoEvents
-21                        Wend
-22                    End If
-23                Next j
-24            End If
-25            If DelayAfter > 0 Then
-26                t1 = sElapsedTime()
-27                Do
-28                    waitTime = DelayAfter - sElapsedTime() + t1
-29                    If waitTime <= 0 Then
-30                        Application.StatusBar = False
-31                        DoEvents
-32                        Exit Do
-33                    End If
+13            If InStr(Key, "{") > 0 Then
+14                Application.SendKeys Keys(i, 1)
+15            Else
+16                For j = 1 To Len(Key)
 
-34                    Application.StatusBar = Format(waitTime, "#0")
-35                    DoEvents
-36                Loop
-37            End If
-38          DoOtherCommand OtherCommand
-39        Next i
+17                    If AscW(Mid$(Key, j, 1)) > 127 Or AscW(Mid$(Key, j, 1)) < 0 Then
+18                        SendUnicodeChar Mid$(Key, j, 1)
+19                    Else
+20                        Application.SendKeys AddCurleys(Mid$(Key, j, 1))
+21                    End If
+22                    If DelayBetween > 0 Then
+23                        t1 = sElapsedTime()
+24                        While sElapsedTime() < t1 + DelayBetween
+25                            DoEvents
+26                        Wend
+27                    End If
+28                Next j
+29            End If
+30            If DelayAfter > 0 Then
+31                t1 = sElapsedTime()
+32                Do
+33                    waitTime = DelayAfter - sElapsedTime() + t1
+34                    If waitTime <= 0 Then
+35                        Application.StatusBar = False
+36                        DoEvents
+37                        Exit Do
+38                    End If
 
-40        Exit Sub
+39                    Application.StatusBar = Format(waitTime, "#0")
+40                    DoEvents
+41                Loop
+42            End If
+43            DoOtherCommand OtherCommand
+44        Next i
+
+45        Exit Sub
 ErrHandler:
-41        MsgBox "#MakeGIF (line " & CStr(Erl) + "): " & Err.Description & "!"
+46        MsgBox "#MakeGIF (line " & CStr(Erl) + "): " & Err.Description & "!"
 End Sub
 
 Sub DoOtherCommand(Command As String)

@@ -1,0 +1,65 @@
+﻿,"JuliaExcel GIFMaker",0.1,1,,,
+,"WindowToActivate","GIF8.xlsm",,,,
+,"Keys","DelayBetween","DelayAfter","OtherCommand",,"GIFMaker - Hints"
+,"{HOME}",0.05,0,,,"Use in conjunction with ScreenToGif.exe"
+,"Object handles: 50 million random numbers, kept in Julia~",0.05,1,,,"This workbook must be open in a separate Excel instance from the instance that's being recorded."
+,"{DOWN 2}",0.05,0,,,"Launch ScreenToGiF.exe, click the ""Record"" button"
+,"Julia code, evaluated by JuliaEval below:~",0.05,1,,,"Click the ""Record"" button."
+,"{DOWN}",0.05,0,,,"Position the recording area as required."
+,"using Statistics~",0.05,1,,,"Hit the record button at the bottom right of the recording area overlay thingy"
+,"{DOWN}",0.05,0,,,"Run the method MakeGIF over here in this Excel instance, by clicking Button 1"
+,"'@excel handle=true sample(n, σ) = σ .* randn(Int(n))~",0.05,1,,,"That sends recorded keystrokes - more consistently than I'm ever able to type!"
+,"{DOWN}",0.05,0,,,"Don't forget to click the stop recording asap after send keys method MakeGIF exits."
+,"'@excel histogram(x, edges) = [count(v -> lo <= v < hi, x) for (lo, hi) in zip(edges, edges[2:end])]~",0.05,1,,,"In ScreenToGIF, delete frames before action starts and after action ends"
+,"{HOME}",0.05,0,,,"Delete duplicate frames but make timing be ""sum"""
+,"{DOWN 7}",0.05,0,,,"Save GIF!"
+,"=JuliaEval(A4:A6)~",0.05,1,,,"Upload to GitHub etc."
+,"^{HOME}{DOWN 2}n~",0.05,0,,,
+,"^{HOME}{DOWN}",0.05,0,,,
+,"σ~",0.05,0,,,
+,"{RIGHT}{UP}",0.05,0,,,
+,"50000000~",0.05,0,,,
+,"{DOWN}1~",0.05,0,,,
+,"^{HOME}{DOWN 2}",0.05,0,,,
+,"sample~",0.05,0,,,
+,"{RIGHT}",0.05,0,,,
+,"=jl.sample(n,σ)~",0.05,1,,,
+,"^{HOME}{DOWN 2}",0.05,0,,,
+,"length~",0.05,0,,,
+,"{RIGHT}",0.05,0,,,
+,"=JuliaCall(""length"",sample)~",0.05,1,,,
+,"^{HOME}{DOWN 2}",0.05,0,,,
+,"mean~",0.05,0,,,
+,"{RIGHT}",0.05,0,,,
+,"=JuliaCall(""mean"",sample)~",0.05,1,,,
+,"^{HOME}{DOWN 2}",0.05,0,,,
+,"std~",0.05,0,,,
+,"{RIGHT}",0.05,0,,,
+,"=JuliaCall(""std"",sample)~",0.05,1,,,
+,"{UP 11}{RIGHT 3}",0.05,0,,,
+,"edges~",0.05,0,,,
+,"{RIGHT}",0.05,0,,,
+,"counts~",0.05,0,,,
+,"{DOWN 2}{LEFT}-4{DOWN}-3.5{DOWN}-3{DOWN}-2.5{DOWN}-2{DOWN}-1.5{DOWN}-1{DOWN}-0.5{DOWN}0{DOWN}0.5{DOWN}1{DOWN}1.5{DOWN}2{DOWN}2.5{DOWN}3{DOWN}3.5{DOWN}4",0.05,0,,,
+,"{UP 16}{RIGHT}",0.05,0,,,
+,"=jl.histogram(sample,E10:E26)~",0.05,1,,,
+,,,,,,
+,,,,,,
+,,,,,,
+,,,,,,
+,,,,,,
+,,,,,,
+,,,,,,
+,,,,,,
+,,,,,,
+,,,,,,
+,,,,,,
+,,,,,,
+,,,,,,
+,,,,,,
+,,,,,,
+,,,,,,
+,,,,,,
+,,,,,,
+,,,,,,
+,,,"#REF!",,,

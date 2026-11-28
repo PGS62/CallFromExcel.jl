@@ -1,0 +1,2 @@
+﻿Address	Formula
+D65	"=sConcatenateStrings(D47#,"""")"

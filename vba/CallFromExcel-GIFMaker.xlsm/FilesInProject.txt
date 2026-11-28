@@ -1,8 +1,10 @@
 ﻿AuditSheetComments.txt
+CallFromExcel-GIFMaker.xlsm
 Formulas\GIF4.tsv
 Formulas\GIF5.tsv
 Formulas\GIF6.tsv
 Formulas\GIF7.tsv
+Formulas\GIF8.tsv
 Values\Audit.csv
 Values\GIF_OLD.csv
 Values\GIF1.csv
@@ -10,5 +12,6 @@ Values\GIF4.csv
 Values\GIF5.csv
 Values\GIF6.csv
 Values\GIF7.csv
+Values\GIF8.csv
 VBA\modClipboard.bas
 VBA\Module1.bas

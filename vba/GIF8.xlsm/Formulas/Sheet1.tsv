@@ -1,0 +1,13 @@
+﻿Address	Formula
+A7	"=""Formula at A8 is "" & FORMULATEXT(A8)"
+A8	=JuliaEval(A4:A6)
+F9	"=""Formula at F10 is "" & FORMULATEXT(F10)"
+F10:F25	=jl.histogram(sample,E10:E26)
+B12	"=""Formula at B13 is "" & FORMULATEXT(B13)"
+B13	=jl.sample(n,σ)
+B14	"=""Formula at B15 is "" & FORMULATEXT(B15)"
+B15	"=JuliaCall(""length"",sample)"
+B16	"=""Formula at B17 is "" & FORMULATEXT(B17)"
+B17	"=JuliaCall(""mean"",sample)"
+B18	"=""Formula at B19 is "" & FORMULATEXT(B19)"
+B19	"=JuliaCall(""std"",sample)"

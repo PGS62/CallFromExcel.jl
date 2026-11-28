@@ -1,0 +1,26 @@
+﻿"Object handles: 100 million random numbers, kept in Julia",,,,,
+,,,,,
+"Julia code, evaluated by JuliaEval below:",,,,,
+"using Statistics",,,,,
+"@excel handle=true sample(n, σ) = σ .* randn(Int(n))",,,,,
+"@excel histogram(x, edges) = [count(v -> lo <= v < hi, x) for (lo, hi) in zip(edges, edges[2:end])]",,,,,
+"Formula at A8 is =JuliaEval(A4:A6)",,,,,
+"jl.histogram",,,,"edges","counts"
+,,,,,"Formula at F10 is =jl.histogram(sample,E10:E26)"
+"n",100000000,,,-4,1731972
+"σ",2,,,-3.5,2672497
+,"Formula at B13 is =jl.sample(n,σ)",,,-3,3881161
+"sample","jl:Array#14@fySI",,,-2.5,5300381
+,"Formula at B15 is =JuliaCall(""length"",sample)",,,-2,6794043
+"length",100000000,,,-1.5,8193390
+,"Formula at B17 is =JuliaCall(""mean"",sample)",,,-1,9271558
+"mean",3.76938775127162E-04,,,-0.5,9867257
+,"Formula at B19 is =JuliaCall(""std"",sample)",,,0,9868130
+"std",2.0001708630002,,,0.5,9281447
+,,,,1,8192796
+,,,,1.5,6798237
+,,,,2,5300738
+,,,,2.5,3885590
+,,,,3,2677286
+,,,,3.5,1731304
+,,,,4,

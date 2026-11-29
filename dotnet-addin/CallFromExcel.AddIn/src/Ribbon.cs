@@ -322,12 +322,12 @@ namespace CallFromExcel.AddIn
         // Rebuild Objects: a new object for every worksheet handle, built by the Julia code as it
         // is now (JuliaHandles.RebuildAll); "and Recalculate All" also does a full recalculation,
         // so formulas without handles use the new code too. Not when Julia isn't running: every
-        // handle cell would show an error until it is.
+        // handle cell would show an error until it is. VBA's JuliaHandleInvalidateAll runs it too.
         public void OnRebuildObjects(IRibbonControl control) => RebuildObjects(recalculateAll: false);
 
         public void OnRebuildObjectsRecalculateAll(IRibbonControl control) => RebuildObjects(recalculateAll: true);
 
-        private static void RebuildObjects(bool recalculateAll)
+        internal static void RebuildObjects(bool recalculateAll)
         {
             if (!JuliaFunctions.JuliaIsRunning())
             {
@@ -335,47 +335,50 @@ namespace CallFromExcel.AddIn
                 return;
             }
             // The wait pointer shows from the click until the objects are rebuilt (see
-            // ResetCursorWhenCalculated), or until the rebuild has nothing more to do.
+            // FinishRebuild), or until the rebuild has nothing more to do.
             SetCursor(XlWait);
             ExcelAsyncUtil.QueueAsMacro(() =>
             {
-                bool waitForCalculation = false;
+                bool finishLater = false;
                 try
                 {
                     int n = JuliaHandles.RebuildAll();
-                    string rebuilt = n == 0 ? "No handles to rebuild" : n == 1 ? "Rebuilding 1 object" : "Rebuilding " + n + " objects";
+                    string objects = n == 1 ? "1 object" : n + " objects";
                     if (recalculateAll)
                     {
                         // Synchronous: the cells using handles are recalculated, and their objects
                         // rebuilt, within CalculateFull.
-                        SetStatusBar(rebuilt + " and recalculating all open workbooks...");
+                        SetStatusBar((n == 0 ? "Recalculating" : "Rebuilding " + objects + " and recalculating") + " all open workbooks...");
                         object app = ExcelDnaUtil.Application;
                         app.GetType().InvokeMember("CalculateFull", BindingFlags.InvokeMethod, null, app, null);
-                        ShowBriefly(n == 0 ? "Recalculated all open workbooks" : rebuilt.Replace("Rebuilding", "Rebuilt") + " and recalculated all open workbooks");
+                        ShowBriefly(n == 0 ? "Recalculated all open workbooks" : "Rebuilt " + objects + " and recalculated all open workbooks");
+                    }
+                    else if (n == 0)
+                    {
+                        ShowBriefly("No handles to rebuild");
                     }
                     else
                     {
                         // The new objects reach the cells through RTD, after Excel's RTD throttle
-                        // interval: in manual calculation the cells then wait for F9 (checked
-                        // 2026-11-27, dotnet-addin/spike-handles/HandleRebuild.ps1), so a
-                        // Calculate here would come too soon.
+                        // interval, so a Calculate here would come too soon (checked 2026-11-27,
+                        // dotnet-addin/spike-handles/HandleRebuild.ps1).
                         object app = ExcelDnaUtil.Application;
                         bool manual = Convert.ToInt32(app.GetType().InvokeMember("Calculation", BindingFlags.GetProperty, null, app, null)) == -4135;
-                        ShowBriefly(manual && n > 0 ? rebuilt + " - press F9 to calculate" : rebuilt);
-                        waitForCalculation = !manual && n > 0;
+                        SetStatusBar("Rebuilding " + objects + "...");
+                        FinishRebuild(DateTime.UtcNow.AddMilliseconds(RtdThrottleMs() + 500), manual, "Rebuilt " + objects);
+                        finishLater = true;
                     }
                 }
                 catch (Exception ex)
                 {
-                    waitForCalculation = false;
+                    finishLater = false;
                     SetCursor(XlDefault);
                     SetStatusBar(null);
                     ShowError(ex);
                 }
                 finally
                 {
-                    if (waitForCalculation) ResetCursorWhenCalculated(DateTime.UtcNow.AddMilliseconds(RtdThrottleMs() + 500));
-                    else SetCursor(XlDefault);
+                    if (!finishLater) SetCursor(XlDefault);
                 }
             });
         }
@@ -383,26 +386,37 @@ namespace CallFromExcel.AddIn
         // Excel's XlCalculationState: not calculating, and no calculation waiting to start.
         private const int XlDone = 0;
 
-        // After Rebuild Objects in automatic calculation: the normal pointer again once the RTD
-        // updates have had time to arrive (notBefore) and Excel has finished the calculation
-        // they cause, in which the objects are rebuilt. Checked every 200ms, in a macro context,
-        // which Excel gives only when it isn't calculating or editing a cell.
-        private static void ResetCursorWhenCalculated(DateTime notBefore)
+        // The end of Rebuild Objects, once the RTD updates have had time to arrive (notBefore)
+        // and Excel isn't calculating. In automatic calculation, Excel has then recalculated the
+        // cells using handles, rebuilding their objects. In manual calculation it hasn't, so this
+        // calculates, as F9 does - recalculating whatever else awaits calculation too - rather
+        // than leave the cells showing their old handles until the user presses F9. Then the
+        // normal pointer again. Checked every 200ms, in a macro context, which Excel gives only
+        // when it isn't calculating or editing a cell.
+        private static void FinishRebuild(DateTime notBefore, bool calculate, string doneMessage)
         {
             System.Threading.Tasks.Task.Delay(200).ContinueWith(_ => ExcelAsyncUtil.QueueAsMacro(() =>
             {
-                bool done = false;
+                bool ready;
                 try
                 {
                     object app = ExcelDnaUtil.Application;
-                    done = DateTime.UtcNow >= notBefore &&
-                           Convert.ToInt32(app.GetType().InvokeMember("CalculationState", BindingFlags.GetProperty, null, app, null)) == XlDone;
+                    ready = DateTime.UtcNow >= notBefore &&
+                            Convert.ToInt32(app.GetType().InvokeMember("CalculationState", BindingFlags.GetProperty, null, app, null)) == XlDone;
+                    if (ready)
+                    {
+                        if (calculate) app.GetType().InvokeMember("Calculate", BindingFlags.InvokeMethod, null, app, null);
+                        ShowBriefly(doneMessage);
+                    }
                 }
-                catch (Exception)
+                catch (Exception ex)
                 {
-                    done = true;   // can't tell, so don't leave the wait pointer showing
+                    SetCursor(XlDefault);
+                    SetStatusBar(null);
+                    ShowError(ex);
+                    return;
                 }
-                if (done) SetCursor(XlDefault); else ResetCursorWhenCalculated(notBefore);
+                if (ready) SetCursor(XlDefault); else FinishRebuild(notBefore, calculate, doneMessage);
             }));
         }
 

@@ -62,22 +62,30 @@ namespace CallFromExcel.AddIn
                 if (!handle.EndsWith("@" + session, StringComparison.Ordinal))
                 {
                     Log("Julia session is now " + session + ": invalidating handles");
-                    ExcelAsyncUtil.QueueAsMacro(InvalidateAll);
+                    ExcelAsyncUtil.QueueAsMacro(() => RebuildAll());
                     return;
                 }
             }
         }
 
+        // VBA's way to press Rebuild Objects (the documentation says they do the same).
         [ExcelCommand(Name = "JuliaHandleInvalidateAll")]
         public static void InvalidateAll()
         {
-            RebuildAll();
+            Ribbon.RebuildObjects(recalculateAll: false);
         }
+
+        // Handles that RebuildAll has invalidated and whose cells haven't yet asked for their new
+        // topics - in manual calculation, until the next calculation. A handle leaves when its old
+        // topic is released (Release.Dispose), which Excel does once no cell uses it.
+        private static readonly HashSet<string> AwaitingRebuild = new HashSet<string>();
 
         // Every worksheet handle gets a new object: a new generation means new topics, and #N/A
         // for the old ones makes Excel recalculate their cells, in dependency order, which
-        // subscribe to the new topics. Returns how many handles there were. Handles created from
-        // VBA belong to the COM server, not to these topics, and are unaffected.
+        // subscribe to the new topics. Returns how many handles await that recalculation: those
+        // just invalidated, and any from an earlier call whose cells haven't been recalculated
+        // since. Handles created from VBA belong to the COM server, not to these topics, and are
+        // unaffected.
         internal static int RebuildAll()
         {
             generation++;
@@ -86,10 +94,11 @@ namespace CallFromExcel.AddIn
             {
                 IExcelObserver observer = Observers[handle];
                 Observers.Remove(handle);
+                AwaitingRebuild.Add(handle);
                 Log("invalidate " + handle);
                 observer.OnNext(ExcelError.ExcelErrorNA);
             }
-            return handles.Count;
+            return AwaitingRebuild.Count;
         }
 
         // Create/release events, for diagnostics and the drivers in dotnet-addin/spike-handles.
@@ -206,7 +215,7 @@ namespace CallFromExcel.AddIn
             if (ExcelDnaUtil.IsInFunctionWizard()) return "#Disabled in Function Wizard!";
             // An error argument is returned, not passed to Julia as JuliaCall would, because
             // #N/A is how a handle cell says its object isn't there yet: Observe gives #N/A
-            // while Julia builds it, and InvalidateAll gives #N/A until it is rebuilt (after a
+            // while Julia builds it, and RebuildAll gives #N/A until it is rebuilt (after a
             // restart, or Rebuild Objects). Passing that on would run the function on an error, possibly at length,
             // and create a stray object at each step of a chain of handles, all replaced as
             // soon as the upstream handle arrives. Only top-level arguments are checked: a
@@ -362,6 +371,7 @@ namespace CallFromExcel.AddIn
             {
                 if (handle == null) return;
                 Observers.Remove(handle);
+                AwaitingRebuild.Remove(handle);
                 string remaining;
                 try { remaining = Convert.ToString(JuliaFunctions.CallForHandles("CallFromExcel.handle_free", new object[] { key })); }
                 catch (Exception ex) { remaining = "error: " + ex.Message; }

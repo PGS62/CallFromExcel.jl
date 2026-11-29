@@ -485,6 +485,9 @@ end
         # Replies carry exposed_version() as it is after the request ran, so the add-in registers
         # functions after a JuliaEval or JuliaInclude only when they changed.
         exposed(r) = CallFromExcel.HTTP.header(r, "X-CallFromExcel-Exposed")
+        # ... and the number of objects stored for handles, as it is after the request ran.
+        @test CallFromExcel.HTTP.header(post("/eval", "CallFromExcel.handle_eval(\"1\"); 0"), "X-CallFromExcel-Handles") ==
+              string(CallFromExcel.handle_count())
         @test exposed(post("/eval", "1+1")) == CallFromExcel.exposed_version()
         let before = CallFromExcel.exposed_version()
             r = post("/eval", "header_test(x) = x; CallFromExcel.expose_to_excel(\"header_test\")")
@@ -752,7 +755,9 @@ CallFromExcel.handle_label(x::HandleTestLabelled) = x.label
     @test occursin(pattern, C.handle_eval("x -> 2x"))              # a closure's type name has '#'
 
     # Freed, or from another session: not found.
-    @test C.handle_free(key(h)) isa Int
+    n = C.handle_count()
+    @test C.handle_free(key(h)) === nothing
+    @test C.handle_count() == n - 1
     @test_throws ErrorException C.decode_from_xl("O" * key(h))
     @test_throws ErrorException C.decode_from_xl("O1@zzzz")
 end

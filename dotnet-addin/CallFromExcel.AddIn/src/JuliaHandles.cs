@@ -101,6 +101,14 @@ namespace CallFromExcel.AddIn
             return AwaitingRebuild.Count;
         }
 
+        // For the log, after a create or release: how many objects Julia now stores, from its reply
+        // (JuliaHttpClient.LastHandleCount). Includes those created from VBA.
+        private static string HeldByJulia()
+        {
+            string n = JuliaHttpClient.LastHandleCount;
+            return n == null ? "" : " (Julia now holds " + n + ")";
+        }
+
         // Create/release events, for diagnostics and the drivers in dotnet-addin/spike-handles.
         private static readonly List<string> Events = new List<string>();
         private static int eventCount;
@@ -337,7 +345,7 @@ namespace CallFromExcel.AddIn
                 if (HandlePattern.TryGetKey(handle, out string key))
                 {
                     Observers[handle] = observer;
-                    Log("create " + handle + " for " + description);
+                    Log("create " + handle + " for " + description + HeldByJulia());
                     NoteCreate(caller, started);
                     observer.OnNext(handle);
                     return new Release(handle, key);
@@ -372,10 +380,14 @@ namespace CallFromExcel.AddIn
                 if (handle == null) return;
                 Observers.Remove(handle);
                 AwaitingRebuild.Remove(handle);
-                string remaining;
-                try { remaining = Convert.ToString(JuliaFunctions.CallForHandles("CallFromExcel.handle_free", new object[] { key })); }
-                catch (Exception ex) { remaining = "error: " + ex.Message; }
-                Log("release " + handle + " (Julia now holds " + remaining + ")");
+                string held;
+                try
+                {
+                    object result = JuliaFunctions.CallForHandles("CallFromExcel.handle_free", new object[] { key });
+                    held = result is string s && s.StartsWith("#", StringComparison.Ordinal) ? " (" + s + ")" : HeldByJulia();
+                }
+                catch (Exception ex) { held = " (error: " + ex.Message + ")"; }
+                Log("release " + handle + held);
                 handle = null;
             }
         }

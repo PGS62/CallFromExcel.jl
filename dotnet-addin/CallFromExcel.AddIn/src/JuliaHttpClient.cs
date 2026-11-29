@@ -48,12 +48,18 @@ namespace CallFromExcel.AddIn
         public static string LastExposedVersion { get; private set; }
         private const string ExposedHeader = "X-CallFromExcel-Exposed";
 
+        // How many objects Julia stores for handles, as its reply to the last Post gave it, or
+        // null if that Post got no reply - for the log of handle events (JuliaHandles.Log).
+        public static string LastHandleCount { get; private set; }
+        private const string HandlesHeader = "X-CallFromExcel-Handles";
+
         private static readonly object PoolLock = new object();
         private static readonly Stack<Connection> Pool = new Stack<Connection>();
 
         public static string Post(string payload, string path)
         {
             LastExposedVersion = null;
+            LastHandleCount = null;
             int port = JuliaPort.GetJuliaPort();
             JuliaPort.CheckVersion(port);
             if (TryPost(port, path, payload, out string result))
@@ -159,6 +165,7 @@ namespace CallFromExcel.AddIn
             }
             result = response.Body;
             LastExposedVersion = response.Exposed;
+            LastHandleCount = response.Handles;
             return true;
         }
 
@@ -202,6 +209,7 @@ namespace CallFromExcel.AddIn
             public bool KeepAlive;
             public string ServerToken = "";
             public string Exposed;
+            public string Handles;
         }
 
         private sealed class Connection : IDisposable
@@ -310,6 +318,8 @@ namespace CallFromExcel.AddIn
                         response.ServerToken = value;
                     else if (name.Equals(ExposedHeader, StringComparison.OrdinalIgnoreCase))
                         response.Exposed = value;
+                    else if (name.Equals(HandlesHeader, StringComparison.OrdinalIgnoreCase))
+                        response.Handles = value;
                 }
 
                 var leftover = new MemoryStream(_buffer, headerEnd + 4, filled - headerEnd - 4, false);

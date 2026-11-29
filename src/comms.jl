@@ -724,10 +724,12 @@ end
 # Only replies to requests that passed _reject_request carry it - so only to a caller that
 # already has the session token - else anyone could ask for it and later pose as this session.
 # X-CallFromExcel-Exposed is exposed_version() after the request ran, so the add-in registers
-# functions after a JuliaEval or JuliaInclude only when it changed, without asking.
+# functions after a JuliaEval or JuliaInclude only when it changed, without asking; and
+# X-CallFromExcel-Handles the number of objects stored for handles, which the add-in's log of
+# handle events (JuliaHandleInfo("events")) shows after each create and release.
 _text_response(s::String) = HTTP.Response(200, ["Content-Type" => "text/plain; charset=utf-8",
     "Content-Length" => string(ncodeunits(s)), "X-CallFromExcel-Server" => server_token[],
-    "X-CallFromExcel-Exposed" => exposed_version()], s)
+    "X-CallFromExcel-Exposed" => exposed_version(), "X-CallFromExcel-Handles" => string(handle_count())], s)
 
 """
     warm_up(port)

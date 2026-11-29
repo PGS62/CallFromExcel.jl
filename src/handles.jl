@@ -105,12 +105,13 @@ end
     handle_free(key::String)
 
 Drop the object for handle key "<id>@<session>". A key from another session is ignored.
-Returns the number of handles still stored.
+(The reply to the add-in says how many objects are still stored, as every reply does - see
+_text_response in comms.jl.)
 """
 function handle_free(key::String)
     id, session = _parse_handle_key(key)
     session == _handle_session[] && delete!(_handles, id)
-    length(_handles)
+    nothing
 end
 
 """

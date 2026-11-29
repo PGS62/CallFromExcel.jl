@@ -334,14 +334,20 @@ namespace CallFromExcel.AddIn
                 Inform("Julia isn't running. Use Launch Julia to start it first.");
                 return;
             }
+            // The wait pointer shows from the click until the objects are rebuilt (see
+            // ResetCursorWhenCalculated), or until the rebuild has nothing more to do.
+            SetCursor(XlWait);
             ExcelAsyncUtil.QueueAsMacro(() =>
             {
+                bool waitForCalculation = false;
                 try
                 {
                     int n = JuliaHandles.RebuildAll();
                     string rebuilt = n == 0 ? "No handles to rebuild" : n == 1 ? "Rebuilding 1 object" : "Rebuilding " + n + " objects";
                     if (recalculateAll)
                     {
+                        // Synchronous: the cells using handles are recalculated, and their objects
+                        // rebuilt, within CalculateFull.
                         SetStatusBar(rebuilt + " and recalculating all open workbooks...");
                         object app = ExcelDnaUtil.Application;
                         app.GetType().InvokeMember("CalculateFull", BindingFlags.InvokeMethod, null, app, null);
@@ -356,14 +362,63 @@ namespace CallFromExcel.AddIn
                         object app = ExcelDnaUtil.Application;
                         bool manual = Convert.ToInt32(app.GetType().InvokeMember("Calculation", BindingFlags.GetProperty, null, app, null)) == -4135;
                         ShowBriefly(manual && n > 0 ? rebuilt + " - press F9 to calculate" : rebuilt);
+                        waitForCalculation = !manual && n > 0;
                     }
                 }
                 catch (Exception ex)
                 {
+                    waitForCalculation = false;
+                    SetCursor(XlDefault);
                     SetStatusBar(null);
                     ShowError(ex);
                 }
+                finally
+                {
+                    if (waitForCalculation) ResetCursorWhenCalculated(DateTime.UtcNow.AddMilliseconds(RtdThrottleMs() + 500));
+                    else SetCursor(XlDefault);
+                }
             });
+        }
+
+        // Excel's XlCalculationState: not calculating, and no calculation waiting to start.
+        private const int XlDone = 0;
+
+        // After Rebuild Objects in automatic calculation: the normal pointer again once the RTD
+        // updates have had time to arrive (notBefore) and Excel has finished the calculation
+        // they cause, in which the objects are rebuilt. Checked every 200ms, in a macro context,
+        // which Excel gives only when it isn't calculating or editing a cell.
+        private static void ResetCursorWhenCalculated(DateTime notBefore)
+        {
+            System.Threading.Tasks.Task.Delay(200).ContinueWith(_ => ExcelAsyncUtil.QueueAsMacro(() =>
+            {
+                bool done = false;
+                try
+                {
+                    object app = ExcelDnaUtil.Application;
+                    done = DateTime.UtcNow >= notBefore &&
+                           Convert.ToInt32(app.GetType().InvokeMember("CalculationState", BindingFlags.GetProperty, null, app, null)) == XlDone;
+                }
+                catch (Exception)
+                {
+                    done = true;   // can't tell, so don't leave the wait pointer showing
+                }
+                if (done) SetCursor(XlDefault); else ResetCursorWhenCalculated(notBefore);
+            }));
+        }
+
+        // Excel's RTD throttle interval in milliseconds (2000 unless changed).
+        private static int RtdThrottleMs()
+        {
+            try
+            {
+                object app = ExcelDnaUtil.Application;
+                object rtd = app.GetType().InvokeMember("RTD", BindingFlags.GetProperty, null, app, null);
+                return Math.Max(0, Convert.ToInt32(rtd.GetType().InvokeMember("ThrottleInterval", BindingFlags.GetProperty, null, rtd, null)));
+            }
+            catch (Exception)
+            {
+                return 2000;
+            }
         }
 
         private static void Inform(string message)
@@ -428,8 +483,8 @@ namespace CallFromExcel.AddIn
             }
         }
 
-        // Excel's own mouse pointers (XlMousePointer): busy while Julia launches, and back to
-        // normal however the launch ends - including before any error dialog appears.
+        // Excel's own mouse pointers (XlMousePointer): busy while Julia launches or objects are
+        // rebuilt, and back to normal however that ends - including before any error dialog.
         private const int XlWait = 2;
         private const int XlDefault = -4143;
 
@@ -469,7 +524,7 @@ namespace CallFromExcel.AddIn
             }
             catch (Exception)
             {
-                // A pointer that doesn't change is no reason to stop the launch.
+                // A pointer that doesn't change is no reason to stop a launch or rebuild.
             }
         }
 

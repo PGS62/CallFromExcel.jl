@@ -383,14 +383,19 @@ namespace CallFromExcel.AddIn
             });
         }
 
-        // Excel's XlCalculationState: not calculating, and no calculation waiting to start.
+        // Excel's XlCalculationState: not calculating, and no calculation waiting to start; and
+        // calculating now.
         private const int XlDone = 0;
+        private const int XlCalculating = 1;
 
         // The end of Rebuild Objects, once the RTD updates have had time to arrive (notBefore)
         // and Excel isn't calculating. In automatic calculation, Excel has then recalculated the
-        // cells using handles, rebuilding their objects. In manual calculation it hasn't, so this
-        // calculates, as F9 does - recalculating whatever else awaits calculation too - rather
-        // than leave the cells showing their old handles until the user presses F9. Then the
+        // cells using handles, rebuilding their objects, and is done (xlDone). In manual
+        // calculation it hasn't, so this calculates, as F9 does - recalculating whatever else
+        // awaits calculation too - rather than leave the cells showing their old handles until
+        // the user presses F9. It waits only for Excel not to be calculating: in manual
+        // calculation the state is xlPending whenever cells await F9 - always, with a volatile
+        // function such as RANDARRAY on a sheet - which is what this Calculate is for. Then the
         // normal pointer again. Checked every 200ms, in a macro context, which Excel gives only
         // when it isn't calculating or editing a cell.
         private static void FinishRebuild(DateTime notBefore, bool calculate, string doneMessage)
@@ -401,8 +406,8 @@ namespace CallFromExcel.AddIn
                 try
                 {
                     object app = ExcelDnaUtil.Application;
-                    ready = DateTime.UtcNow >= notBefore &&
-                            Convert.ToInt32(app.GetType().InvokeMember("CalculationState", BindingFlags.GetProperty, null, app, null)) == XlDone;
+                    int state = Convert.ToInt32(app.GetType().InvokeMember("CalculationState", BindingFlags.GetProperty, null, app, null));
+                    ready = DateTime.UtcNow >= notBefore && (calculate ? state != XlCalculating : state == XlDone);
                     if (ready)
                     {
                         if (calculate) app.GetType().InvokeMember("Calculate", BindingFlags.InvokeMethod, null, app, null);

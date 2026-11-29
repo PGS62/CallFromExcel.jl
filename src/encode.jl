@@ -31,6 +31,7 @@ characters are interpreted as follows:
  %   Integer (followed by decimal representation of the value)
  &   Long (followed by decimal representation of the value)
  ^   LongLong (followed by decimal representation of the value)
+ B   Byte (followed by decimal representation of the value)
  S   Single (followed by hex represention of the value, see float32_to_hex)
  !   Error (followed by an Excel error number, e.g. 
               2042 for the Excel error value #N/A )
@@ -42,9 +43,13 @@ characters are interpreted as follows:
      decoded by decode_xl_array_v (src/decode.jl).
  L   Array of Int64 only, rank 1-9 - the Int64 counterpart of V. See
      encode_for_xl(x::Array{Int64,N}) below. Julia -> Excel only.
- R   Integer range (UnitRange/StepRange etc.) - encodes only first/step/length, not every
-     element, so wire size doesn't scale with the range's length at all. Julia -> Excel only.
+ R   Integer range (UnitRange/StepRange etc.) - "RI,<n>,<first>,<step>;", encoding only
+     length/first/step, not every element, so wire size doesn't scale with the range's length
+     at all. Julia -> Excel only.
      See encode_for_xl(x::AbstractRange{<:Union{Int8,...}}) below.
+ X   Failure - a whole response only, never an element (see _encode_failure in comms.jl).
+     Followed by the message, which the add-in shows as "#<message>!" on a worksheet and
+     raises as an error in VBA.
 
   Examples:
   julia> CallFromExcel.encode_for_xl(1.0)
@@ -79,8 +84,7 @@ encode_for_xl(x::AbstractChar) = "£" * (isvalid(x) ? x : '�')
 xl_valid(s::AbstractString) = isvalid(s) ? s : map(c -> isvalid(c) ? c : '�', String(s))
 encode_for_xl(x::Int8) = string("%", x)   # Integer in VBA
 encode_for_xl(x::Int16) = string("%", x)   # Integer in VBA
-encode_for_xl(x::Int32) = string("&", x)   # Long in VBA 64-bit, no native 32-bit integer
-# type exists on 64 bit Excel
+encode_for_xl(x::Int32) = string("&", x)   # Long in VBA (32-bit)
 encode_for_xl(x::Int64) = string("^", x)   # LongLong in VBA 64-bit
 encode_for_xl(x::UInt8) = string("B", x)   # Byte in VBA - VBA's only unsigned type
 encode_for_xl(x::Int128) = encode_for_xl(Float64(x))   # Double in VBA
@@ -233,6 +237,9 @@ Array{Float64,N} - which would dispatch straight back into this same fallback me
 trivially passing the check) and recurse without ever reaching a concrete-type base case. The
 explicit constructor always produces a genuine dense Array, so the recursive call below is
 guaranteed to land on the fast method and never re-enter this one.
+
+An array whose eltype is Int64 (e.g. an Adjoint of a Vector{Int64}) is likewise converted to
+Array{Int64,N} and gets the "L" encoding.
 
 Rank is restricted to 1-9, matching what the add-in's WireFormatDecode.DecodeV supports (it
 reads the rank as a single digit); anything else falls through to encode_array_general unchanged.

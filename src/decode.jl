@@ -2,7 +2,7 @@
 decode_from_xl is the inverse of encode_for_xl (in encode.jl). It decodes a string in the
 CallFromExcel wire format back to a Julia value. The add-in's WireFormatEncode.Encode
 (dotnet-addin, WireFormatEncode.cs) uses the same format to encode arguments before POSTing them
-to the /call HTTP endpoint, handled by srv_call_inner (in comms.jl).
+to the /call and /callkw HTTP endpoints, handled by srv_call_inner (in comms.jl).
 
 Type indicators:
  #   Float64  (followed by 16 hex chars, IEEE-754 bit pattern)
@@ -24,6 +24,8 @@ Type indicators:
  V   Array of Float64 only (V<rank>,<d1>,...;<16 hex chars per element>; see decode_xl_array_v
      below, and WireFormatEncode.TryEncodeArrayAsV in the add-in, which produces this format)
  L   Array of Int64 only - the Int64 counterpart of V, produced only by Julia's encode_for_xl
+ O   Object handle (followed by "<id>@<session>"; decodes to the object stored for that handle,
+     see handles.jl). Produced by the add-in for a handle string; Excel -> Julia only.
 
 See also the add-in's WireFormatEncode.Encode, which serialises i.e. inverts this.
 =#

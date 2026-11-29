@@ -36,8 +36,8 @@ namespace CallFromExcel.AddIn
         // JuliaLaunch and a JuliaEval cell, say) queue it once. Main thread only.
         private static bool registrationQueued;
 
-        // Called after JuliaLaunch (worksheet and ribbon), JuliaInclude (worksheet and ribbon)
-        // and JuliaEval (including with ReturnHandle), which may have run code calling
+        // Called after JuliaLaunch, JuliaInclude and JuliaEval (including with ReturnHandle), from
+        // a worksheet, the ribbon or VBA (through AddInCommands), which may have run code calling
         // expose_to_excel. Doesn't call Julia itself: it queues one check, which needs a macro
         // context to register anyway, so a calculation with many JuliaEval cells checks once,
         // when Excel is next idle, rather than once per cell.
@@ -46,6 +46,16 @@ namespace CallFromExcel.AddIn
             if (registrationQueued) return;
             registrationQueued = true;
             ExcelAsyncUtil.QueueAsMacro(RegisterIfChanged);
+        }
+
+        // After a reply from JuliaInclude or JuliaEval: AfterJuliaChange, unless the reply says
+        // that the exposed functions are those already registered - so a JuliaEval that exposes
+        // nothing costs nothing more - or there was no reply, when Julia ran nothing.
+        internal static void AfterJuliaReply()
+        {
+            string version = JuliaHttpClient.LastExposedVersion;
+            if (version == null || version == registeredVersion) return;
+            AfterJuliaChange();
         }
 
         // The queued check: registers if Julia's exposed_version() differs from the version last

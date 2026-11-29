@@ -9,7 +9,8 @@ namespace CallFromExcel.AddIn
     // byte-pair lookup table used for bulk decode was a deliberate fix found during the
     // csharp-prototype speed-benchmark work: a naive per-nibble decode (3 comparisons per
     // hex character) measured 56-90ms for a 1,000,000-element array versus ~7ms for this
-    // table-based approach - see VFormat.cs in csharp-prototype for that investigation.
+    // table-based approach - see csharp-prototype/VFormat.cs (since removed; in git history)
+    // for that investigation.
     public static class Hex
     {
         private static readonly char[] HexDigits = "0123456789ABCDEF".ToCharArray();
@@ -80,7 +81,7 @@ namespace CallFromExcel.AddIn
 
         // Bulk port of BulkHexOfDoubleArray (modSerialise.bas): writes directly into a
         // caller-supplied char[] buffer at the given offset, avoiding any per-element
-        // string allocation (see VFormat.cs's own notes on why that matters).
+        // string allocation (which measurably mattered in that investigation).
         public static void WriteBulkHex(double[] values, char[] buf, int pos)
         {
             for (int i = 0; i < values.Length; i++)

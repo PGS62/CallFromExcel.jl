@@ -8,7 +8,9 @@ namespace CallFromExcel.AddIn
     // The port file, written by Julia's start_server, holds the port Julia listens on and, on
     // a second line, a secret token for the session that every request must carry (see
     // _reject_request in comms.jl). A third line holds the version of the CallFromExcel
-    // Julia package serving it, which must equal this add-in's (see CheckVersion). It is named by this process's own PID - Excel's PID once
+    // Julia package serving it, which must equal this add-in's (see CheckVersion); then come the
+    // project folder, "WSL" or "", Julia's version and the server token that Julia's replies
+    // carry - the order start_server in comms.jl writes them. It is named by this process's own PID - Excel's PID once
     // loaded via Excel-DNA - matching what Julia's startup script is told to expect (see
     // JuliaLaunch.BuildStartupScript's "CallFromExcel.setxlpid(...)" call), and it lives in the
     // user's own temp folder, so only this user can read the token.
@@ -232,7 +234,7 @@ namespace CallFromExcel.AddIn
         }
 
         // Returns the cached port, recovering from the port file on disk if the in-memory
-        // cache is empty, or throws the "no connection" message.
+        // cache is empty, or throws JuliaNotRunningException (vbObjectError + 1002 in VBA).
         public static int GetJuliaPort()
         {
             int port = GetJuliaPortOrZero();

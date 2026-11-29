@@ -19,9 +19,10 @@ namespace CallFromExcel.AddIn
     // are made with a short connect timeout (ConnectTimeoutMs); reads have none, since a
     // real JuliaEval/JuliaCall can legitimately take a long time to compute.
     //
-    // Synchronous on purpose: Excel calls these functions on its own calculation threads,
-    // and sync-over-async there risks deadlock. Idle connections are pooled and each call has
-    // one to itself, which stays correct even if calls ever arrive concurrently.
+    // Synchronous on purpose: the worksheet functions run on Excel's main thread (none is
+    // registered thread-safe), where sync-over-async risks deadlock. Idle connections are pooled
+    // and each call has one to itself, which stays correct even if calls ever arrive
+    // concurrently (from the COM server, or thread-safe functions in future).
     public static class JuliaHttpClient
     {
         private const int ConnectTimeoutMs = 150;
@@ -40,11 +41,19 @@ namespace CallFromExcel.AddIn
         // real request is sent on it (VerifiedServer), so such a program never sees one.
         private const string ServerTokenHeader = "X-CallFromExcel-Server";
 
+        // Julia's exposed_version() as its reply to the last Post gave it (see _text_response in
+        // comms.jl), or null if that Post got no reply. Lets the add-in register functions after
+        // a JuliaEval or JuliaInclude only when they changed (NamedFunctions.AfterJuliaReply,
+        // AddInCommands.AfterReply). Main thread only, as every caller of Post is.
+        public static string LastExposedVersion { get; private set; }
+        private const string ExposedHeader = "X-CallFromExcel-Exposed";
+
         private static readonly object PoolLock = new object();
         private static readonly Stack<Connection> Pool = new Stack<Connection>();
 
         public static string Post(string payload, string path)
         {
+            LastExposedVersion = null;
             int port = JuliaPort.GetJuliaPort();
             JuliaPort.CheckVersion(port);
             if (TryPost(port, path, payload, out string result))
@@ -147,6 +156,7 @@ namespace CallFromExcel.AddIn
                 throw new InvalidOperationException("#HTTP " + response.StatusCode + ": " + response.ReasonPhrase + "! " + response.Body);
             }
             result = response.Body;
+            LastExposedVersion = response.Exposed;
             return true;
         }
 
@@ -189,6 +199,7 @@ namespace CallFromExcel.AddIn
             public string Body;
             public bool KeepAlive;
             public string ServerToken = "";
+            public string Exposed;
         }
 
         private sealed class Connection : IDisposable
@@ -295,6 +306,8 @@ namespace CallFromExcel.AddIn
                         response.KeepAlive = false;
                     else if (name.Equals(ServerTokenHeader, StringComparison.OrdinalIgnoreCase))
                         response.ServerToken = value;
+                    else if (name.Equals(ExposedHeader, StringComparison.OrdinalIgnoreCase))
+                        response.Exposed = value;
                 }
 
                 var leftover = new MemoryStream(_buffer, headerEnd + 4, filled - headerEnd - 4, false);

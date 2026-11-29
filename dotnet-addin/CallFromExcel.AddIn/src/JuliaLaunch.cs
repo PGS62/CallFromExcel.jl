@@ -145,8 +145,10 @@ namespace CallFromExcel.AddIn
 
         // Launches Julia (or finds it already running), then checks it's the same version of
         // CallFromExcel as this add-in, so a mismatch shows straight away in the launching cell
-        // or dialog rather than at the first JuliaCall. No check while Julia is still starting
-        // (no port yet): the first call after that checks instead.
+        // or dialog (or as an error in VBA) rather than at the first JuliaCall. No check while
+        // Julia is still starting (no port yet): the first call after that checks instead.
+        // Its callers (the JuliaLaunch worksheet function, the ribbon, and VBA's jl.JuliaLaunch
+        // through AddInCommands) then run JuliaFunctions.AfterLaunch.
         public static string Launch(
             bool useLinux = false,
             bool minimiseWindow = false,
@@ -233,8 +235,9 @@ namespace CallFromExcel.AddIn
                     "then call JuliaLaunch again.");
             }
 
-            // Not exiting early - clear the cached port so GetJuliaPort can be used below
-            // to test whether the connection was correctly established.
+            // Not exiting early - clear the cached port (which also deletes any stale port file,
+            // so GetJuliaPort can't fall back to it) so GetJuliaPort can be used below to test
+            // whether the connection was correctly established.
             JuliaPort.SetJuliaPort(0);
 
             string errorFile = Path.Combine(FileUtils.LocalTemp(), "LoadError_" + pid + ".txt");
@@ -448,7 +451,9 @@ namespace CallFromExcel.AddIn
         // Julia carries on starting after JuliaLaunch stops waiting for it. The message doesn't
         // suggest calling JuliaLaunch again: that would start a second Julia if the first hasn't
         // finished, and isn't needed - once Julia writes its port file, JuliaEval and JuliaCall
-        // find it there.
+        // find it there. Handles are rebuilt only at a later JuliaLaunch (which finds this
+        // session running), and exposed functions registered then or at a JuliaEval,
+        // JuliaInclude or Register Functions.
         private static string StillStartingMessage(int timeoutSeconds)
         {
             return "Julia is still starting after " + timeoutSeconds + " seconds - it may be precompiling " +
@@ -456,7 +461,6 @@ namespace CallFromExcel.AddIn
                    "and JuliaCall will then connect to it. If it shows an error instead, that explains what went wrong.";
         }
 
-        // "C:\foo\bar" -> "/mnt/c/foo/bar". Port of WSLAddress (modUtils.bas).
         // Quotes s as a single bash word: in single quotes, with each ' written as '\'' - so a
         // path like /mnt/c/Users/O'Brien/... (or one containing $) reaches Julia unchanged.
         public static string BashQuote(string s)
@@ -480,6 +484,7 @@ namespace CallFromExcel.AddIn
             return "--exec bash -lc \"" + innerCommand + "\"";
         }
 
+        // "C:\foo\bar" -> "/mnt/c/foo/bar". Port of WSLAddress (JuliaExcel's modUtils.bas).
         private static string WSLAddress(string windowsAddress)
         {
             if (windowsAddress.Length < 3 || windowsAddress[1] != ':' ||
@@ -492,9 +497,8 @@ namespace CallFromExcel.AddIn
             return "/mnt/" + driveLetter + rest;
         }
 
-        // The file paths go through MakeJuliaLiteral: a '$' in the temp folder's path (e.g. from
-        // the user name) would otherwise be Julia string interpolation. Public so
-        // test/runtests.jl can check the generated script parses.
+        // The first line of the error file when the CallFromExcel version doesn't match the
+        // add-in's, followed by that version and the project folder (see JuliaPort).
         public const string VersionMismatchMarker = "CallFromExcelVersionMismatch";
 
         // The first line of the error file when CallFromExcel itself isn't installed, followed by
@@ -654,6 +658,9 @@ namespace CallFromExcel.AddIn
             return start;
         }
 
+        // The file paths go through MakeJuliaLiteral: a '$' in the temp folder's path (e.g. from
+        // the user name) would otherwise be Julia string interpolation. Public so
+        // test/runtests.jl can check the generated script parses.
         public static string BuildStartupScript(string packages, int pid, string commsFolderX, string errorFileX, string flagFileX, string literalCommand, int port)
         {
             // PGS 8 Dec 2021 (ported comment): it's important to make "using CallFromExcel"

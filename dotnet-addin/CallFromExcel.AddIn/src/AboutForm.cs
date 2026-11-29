@@ -5,7 +5,7 @@ using System.Windows.Forms;
 namespace CallFromExcel.AddIn
 {
     // The ribbon's About box: the add-in's version, the CallFromExcel version of the Julia
-    // session it's connected to (if any), and a link to the project on GitHub. A form rather
+    // session it's connected to (if any), and a link to the documentation. A form rather
     // than a MessageBox, which can't hold a link. Styled as LaunchSettingsForm: the message-box
     // font, and sizes in multiples of its height, so it scales with the display.
     internal sealed class AboutForm : Form

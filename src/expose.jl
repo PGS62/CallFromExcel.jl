@@ -3,7 +3,8 @@ Named worksheet functions: see "Your own worksheet functions" in the documentati
 
 expose_to_excel (and @excel) records a Julia function to be registered in Excel under its own name, by default
 "jl." followed by the Julia name. The add-in fetches the list with exposed_functions and
-registers each as a worksheet function that forwards to JuliaCall's code.
+registers each as a worksheet function that forwards its arguments to _call_exposed (or, with
+handle=true, to handle_create_exposed).
 =#
 
 # Excel name => (f, julia, description, argnames, argdescriptions, nrequired, bcast, asvector,
@@ -13,8 +14,10 @@ const _exposed = Dict{String,Any}()
 # Separates the arguments' names, and their descriptions, in one string for the add-in.
 const _ARGSEP = "\x1f"
 
-# Counts calls to expose. The add-in compares exposed_version() with the version it last
-# registered after JuliaLaunch, JuliaInclude and JuliaEval, and registers again if it differs.
+# Counts functions exposed by expose_to_excel or @excel. The add-in compares exposed_version()
+# with the version it last registered - after JuliaLaunch, JuliaInclude and JuliaEval (whose
+# replies carry it, see _text_response), and from the Register Functions button - and registers
+# again if it differs.
 const _exposed_count = Ref(0)
 
 """
@@ -264,7 +267,9 @@ end
 """
     _call_exposed(excel_name, args...)
 
-For the add-in: calls the function exposed as `excel_name`, broadcasting as `expose_to_excel` describes.
+Calls the function exposed as `excel_name`, broadcasting as `expose_to_excel` describes. The
+add-in's `=jl.f(...)` requests name this function, but `srv_call_inner` handles those itself (so
+that `last_question` and the REPL show a call of `f`); this is used by `handle_create_exposed`.
 """
 function _call_exposed(excel_name::String, args...)
     e = _exposed_entry(excel_name)

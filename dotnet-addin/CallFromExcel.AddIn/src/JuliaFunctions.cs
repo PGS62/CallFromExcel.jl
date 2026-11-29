@@ -6,7 +6,8 @@ namespace CallFromExcel.AddIn
 {
     // C# port of the worksheet-facing functions (modMain.bas) as Excel-DNA XLL functions.
     // JuliaCallVBA/JuliaEvalVBA, which can return dictionaries and nested arrays, are in
-    // ComServer.cs.
+    // ComServer.cs; JuliaCallHandle and JuliaHandleInfo in JuliaHandles.cs; and functions
+    // exposed from Julia are registered at run time by NamedFunctions.cs.
     //
     // None is registered thread-safe, so Excel runs them one at a time on its main thread, as
     // it did JuliaExcel's VBA functions. Julia functions can have side effects, and the Julia
@@ -62,14 +63,38 @@ namespace CallFromExcel.AddIn
                 string pkgs = IsOmitted(packages) ? "" : Convert.ToString(packages);
                 int timeout = IsOmitted(timeOut) ? 30 : Convert.ToInt32(Convert.ToDouble(timeOut));
                 string message = CallFromExcel.AddIn.JuliaLaunch.Launch(useLinux: linux, minimiseWindow: minimise, commandLineOptions: cmdOpts, packages: pkgs, bashStatements: bash, timeoutSeconds: timeout);
-                JuliaHandles.AfterLaunch();
-                NamedFunctions.AfterJuliaChange();
+                AfterLaunch();
                 return message;
             }
             catch (Exception ex)
             {
                 return ErrorText(ex.Message);
             }
+        }
+
+        // What follows a launch, from the JuliaLaunch worksheet function, the ribbon's Launch
+        // Julia button and VBA's jl.JuliaLaunch: rebuild handles if Julia is a new session, and
+        // register any functions it has exposed.
+        internal static void AfterLaunch()
+        {
+            JuliaHandles.AfterLaunch();
+            NamedFunctions.AfterJuliaChange();
+        }
+
+        // The COM server runs these with Application.Run (see AddInCommands), as it runs in a
+        // separate copy of this assembly and can't call AfterLaunch or AfterJuliaChange itself.
+        // AfterChange is not AfterJuliaReply: the reply was to the COM server, whose copy of
+        // JuliaHttpClient has it, and which has already checked its exposed version.
+        [ExcelCommand(Name = AddInCommands.AfterLaunch)]
+        public static void AfterLaunchCommand()
+        {
+            AfterLaunch();
+        }
+
+        [ExcelCommand(Name = AddInCommands.AfterChange)]
+        public static void AfterChangeCommand()
+        {
+            NamedFunctions.AfterJuliaChange();
         }
 
         [ExcelFunction(Description = "Call a named Julia function, passing in data from the worksheet. Returns an error string for results that cannot be displayed on a worksheet (nested arrays, dictionaries etc).", HelpTopic = HelpRoot + "juliacall", IsThreadSafe = false)]
@@ -123,7 +148,7 @@ namespace CallFromExcel.AddIn
             [ExcelArgument(Name = "FileName", Description = "The full name of the file to be included.")] string fileName)
         {
             object result = CallCore("include", new object[] { fileName.Replace("\\", "/") }, "/call");
-            NamedFunctions.AfterJuliaChange();
+            NamedFunctions.AfterJuliaReply();
             return result;
         }
 
@@ -221,7 +246,7 @@ namespace CallFromExcel.AddIn
 
                 string expression = ConcatenateExpressions(juliaExpression);
                 string responseWire = JuliaHttpClient.Post(expression, "/eval");
-                NamedFunctions.AfterJuliaChange();
+                NamedFunctions.AfterJuliaReply();
                 return DecodeForWorksheet(responseWire);
             }
             catch (Exception ex)

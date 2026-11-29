@@ -24,9 +24,9 @@ namespace CallFromExcel.AddIn
     // double[,] isn't an option) -- not something this project's own code can optimize
     // away, and not specific to this implementation: any XLL add-in taking/returning a
     // generic-typed array this large would pay a comparable cost. Still a genuine ~1.7-1.9x
-    // improvement over today's VBA JuliaCall (~1273-1473ms measured for the same case), but
-    // this means the earlier csharp-prototype SortViaJulia demo's "beats Excel's native
-    // SORT()" result doesn't hold for a real worksheet-formula JuliaCall -- that demo
+    // improvement over the pure-VBA JuliaCall it replaced (~1273-1473ms measured for the same
+    // case), but this means the "beats Excel's native SORT()" result of the SortViaJulia demo in
+    // csharp-prototype (since removed) doesn't hold for a real worksheet-formula JuliaCall -- that demo
     // returned a strongly-typed double[,] via a direct COM method call, a different (and
     // evidently cheaper) marshaling path than a genuine Excel-DNA XLL function return.
     public static class JuliaCallDiag

@@ -22,7 +22,11 @@ namespace CallFromExcel.AddIn
     //   H Dictionary: "H<n>;<key/value lengths-comma-terminated>;<concatenated encodings>"
     //   V Array of Float64 only, no per-element type indicator/length (Julia -> Excel
     //     only): "V<rank>,<dims>;<hex>", 16 hex chars/element, no delimiters
+    //   L Array of Int64 only (Julia -> Excel only), the Int64 counterpart of V:
+    //     "L<rank>,<dims>;<hex>", 16 hex chars/element
     //   R Integer range (Julia -> Excel only), "RI,<n>,<first>,<step>;", reconstructed via arithmetic
+    //   O Object handle (Excel -> Julia only, so encode only): "O<id>@<session>", from a
+    //     JuliaHandleRef (see HandlePattern.cs)
     //   X A failed call or evaluation (Julia -> Excel only, a whole response, never an element):
     //     "X<message>". Decode throws JuliaException; the worksheet functions check for it
     //     first (FailureMessage) and show "#<message>!" instead.

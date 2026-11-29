@@ -449,8 +449,7 @@ namespace CallFromExcel.AddIn
                 {
                     SetCursor(XlDefault);
                 }
-                JuliaHandles.AfterLaunch();
-                NamedFunctions.AfterJuliaChange();
+                JuliaFunctions.AfterLaunch();
                 ShowBriefly(message);
                 _ribbon?.InvalidateControl("DisplayResults");
             }

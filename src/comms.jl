@@ -382,7 +382,7 @@ exception's own message - `showerror` only appends a stacktrace when explicitly 
 this call doesn't), further capped at 500 characters. Even without a stacktrace, a `MethodError`'s
 "Closest candidates are:" section can run long for a heavily overloaded function (e.g. `+`), so
 without this cap a single error could still flood the cell. "Julia REPL has more details and
-stacktrace!" points the user at where the full detail actually lives.
+stacktrace" points the user at where the full detail actually lives.
 """
 function friendly_error(e)
     print("\n")
@@ -458,10 +458,15 @@ end
 Decode `payload` (in the CallFromExcel wire format - a 1D array whose first element is a
 function name and remaining elements are its arguments), call the named function, and
 return the encoded result as a string. Called by the HTTP request handler in `start_server`
-for requests to `/call`, originating from the add-in's JuliaCall and JuliaCallVBA,
-and with `named_args=true` for requests to `/callkw`, originating from JuliaCallNamedArgs and
+for requests to `/call`, originating from the add-in's JuliaCall and JuliaCallVBA (and the other
+functions that call a named Julia function: JuliaSetVar, JuliaInclude, handles, named worksheet
+functions), and with `named_args=true` for requests to `/callkw`, originating from JuliaCallNamedArgs and
 JuliaCallNamedArgsVBA. In that case the arguments are split into positional and named
 arguments by `split_named_args`, the named ones being saved in `kwargs_from_xl`.
+
+A request naming `CallFromExcel._call_exposed` (a named worksheet function, `=jl.f(...)`) calls
+the exposed function directly, with its arguments prepared by `_exposed_args`, so that
+`last_question` and `args_from_xl` describe a call of `f` itself.
 
 Avoids the `Meta.parseall` of a literal expression that `srv_eval_inner` requires, which is
 slow for large arrays of arguments.
@@ -561,8 +566,8 @@ answer_again() = Main.eval(Meta.parseall(last_question))
     start_server(start::Int=2700)
 Start an HTTP server on a free local port that handles evaluation requests from Excel,
 trying up to 100 candidate ports starting from `start`. Requests to `/eval` go to
-`srv_eval_inner`, and to `/call` and `/callkw` to `srv_call_inner`. Any other path gets a 404
-response. Tries the real bind directly rather
+`srv_eval_inner`, and to `/call` and `/callkw` to `srv_call_inner`. `/ping` is answered with 200
+and no side effects (the add-in's liveness check). Any other path gets a 404 response. Tries the real bind directly rather
 than probing with a separate test-listener first: a probe-then-release check has a gap
 between "verified free" and the real bind moments later, during which another process (e.g.
 an orphaned Julia session from a previously-closed Excel session) could still be holding
@@ -718,8 +723,11 @@ end
 # X-CallFromExcel-Server proves to Excel that the reply is from this session (see start_server).
 # Only replies to requests that passed _reject_request carry it - so only to a caller that
 # already has the session token - else anyone could ask for it and later pose as this session.
+# X-CallFromExcel-Exposed is exposed_version() after the request ran, so the add-in registers
+# functions after a JuliaEval or JuliaInclude only when it changed, without asking.
 _text_response(s::String) = HTTP.Response(200, ["Content-Type" => "text/plain; charset=utf-8",
-    "Content-Length" => string(ncodeunits(s)), "X-CallFromExcel-Server" => server_token[]], s)
+    "Content-Length" => string(ncodeunits(s)), "X-CallFromExcel-Server" => server_token[],
+    "X-CallFromExcel-Exposed" => exposed_version()], s)
 
 """
     warm_up(port)

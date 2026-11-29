@@ -22,6 +22,7 @@ namespace CallFromExcel.AddIn
     //   ExcelErrorValue <-> a VBA error Variant (CVErr)
     //   JuliaDictionary (decoded internally; ComServer converts it for VBA) <-> Scripting.Dictionary
     //   System.Array (any rank, any of the above element types) <-> a VBA array
+    //   JuliaHandleRef -> "O" (an object handle, encode only - see HandlePattern.cs)
     public static class WireFormatEncode
     {
         public static string Encode(object value)
@@ -171,8 +172,8 @@ namespace CallFromExcel.AddIn
             // Double()/Long() array arrives as double[]/int[], never boxed into object[]) --
             // measured as a dominant cost for large arrays (a real regression found via this
             // project's own end-to-end JuliaCall("sort", ...) timing: ~800-1750ms through
-            // this path versus ~330-450ms through the csharp-prototype's rank-specific
-            // VFormat.cs, for the same 1,000,000-element input) -- generic per-element
+            // this path versus ~330-450ms through an earlier prototype's rank-specific
+            // code (csharp-prototype/VFormat.cs, since removed), for the same 1,000,000-element input) -- generic per-element
             // Array.GetValue/SetValue is measurably slower than direct [,] indexing,
             // consistent with .NET's own well-known multi-dimensional-array performance
             // characteristics. That cost only matters for the XLL path though (Excel-DNA

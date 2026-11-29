@@ -2,11 +2,17 @@ using System.Runtime.InteropServices;
 
 namespace CallFromExcel.AddIn
 {
-    // The VBA-facing COM-visible class for JuliaCallVBA/JuliaEvalVBA (step 5 of the
-    // plan) -- needed because Application.Run/XLL function return types can't carry a
-    // live object reference, so results JuliaCall/JuliaEval can't display on a worksheet
-    // (Dictionaries, nested arrays) go through here instead. Also still carries the
-    // JuliaLaunch/JuliaHttpClient test-harness methods used while validating those ports.
+    // The COM class VBA uses. It holds JuliaCallVBA/JuliaEvalVBA/JuliaCallNamedArgsVBA, which
+    // can return what a worksheet can't (Dictionaries, nested arrays) - Application.Run and XLL
+    // function return types can't carry a live object reference; the old JuliaExcel.xlam names
+    // (JuliaCall, JuliaEval, JuliaSetVar, JuliaInclude, JuliaLaunch, ...) for migrated code; and
+    // the VBA object-handle methods. Launch/Post/IsListening/GetPort are early diagnostics, kept
+    // only because removing them would change the interface layout.
+    //
+    // Methods with a worksheet namesake behave as it does, as far as a COM method can. So
+    // JuliaLaunch, JuliaInclude and the JuliaEval family are followed, as on a worksheet, by
+    // rebuilding handles and registering exposed functions, which this class asks the add-in
+    // to do (see AddInCommands).
     //
     // Callable both late-bound (Dim x As Object: Set x = CreateObject("CallFromExcel.ComServer"))
     // and early-bound (Tools > References -> CallFromExcel, which the installer registers;
@@ -234,6 +240,8 @@ namespace CallFromExcel.AddIn
         {
             string expression = JuliaExpressionToString(juliaExpression);
             string responseWire = JuliaHttpClient.Post(expression, "/eval");
+            // As the JuliaEval worksheet function does: the code may have exposed functions.
+            AddInCommands.AfterReply();
             object result = WireFormatDecode.Decode(responseWire, allowNesting: allowNesting, stringLengthLimit: stringLengthLimit, vectorToColumn: vectorToColumn);
             result = WireFormatDecode.MapErrorValues(result, MapToComError);
             return ForVba(result);
@@ -269,17 +277,30 @@ namespace CallFromExcel.AddIn
             return CallCore("CallFromExcel.setvar", new[] { (object)VariableName, RefersTo }, "/call");
         }
 
+        // As the worksheet function does, registers exposed functions even if the include fails,
+        // as the file may have exposed some before the error.
         public object JuliaInclude(string FileName)
         {
-            return CallCore("include", new object[] { FileName.Replace("\\", "/") }, "/call");
+            try
+            {
+                return CallCore("include", new object[] { FileName.Replace("\\", "/") }, "/call");
+            }
+            finally
+            {
+                AddInCommands.AfterReply();
+            }
         }
 
-        // Unlike the other migration wrappers above, this can't just delegate to
-        // JuliaFunctions.JuliaLaunch (its CommandLineOptions/Packages/TimeOut parameters are
-        // typed `object` to detect ExcelMissing, an XLL-only concept).
+        // As the worksheet function: the shared JuliaLaunch.Launch, then the add-in's
+        // JuliaFunctions.AfterLaunch (see AddInCommands).
         public object JuliaLaunch(bool UseLinux = false, bool MinimiseWindow = false, string CommandLineOptions = "", string Packages = "", string BashStatements = "", int TimeOut = 30)
         {
-            return Raising<object>(() => global::CallFromExcel.AddIn.JuliaLaunch.Launch(useLinux: UseLinux, minimiseWindow: MinimiseWindow, commandLineOptions: CommandLineOptions, packages: Packages, bashStatements: BashStatements, timeoutSeconds: TimeOut));
+            return Raising<object>(() =>
+            {
+                string message = global::CallFromExcel.AddIn.JuliaLaunch.Launch(useLinux: UseLinux, minimiseWindow: MinimiseWindow, commandLineOptions: CommandLineOptions, packages: Packages, bashStatements: BashStatements, timeoutSeconds: TimeOut);
+                AddInCommands.Run(AddInCommands.AfterLaunch);
+                return message;
+            });
         }
 
         // Handles created by JuliaCallHandle/JuliaEvalHandle and not yet released. Only
@@ -312,8 +333,16 @@ namespace CallFromExcel.AddIn
 
         public string JuliaEvalHandle(object JuliaExpression)
         {
-            // The code goes as text, even if it looks like a handle.
-            return Raising(() => CreateHandle("CallFromExcel.handle_eval", new object[] { JuliaExpressionToString(JuliaExpression) }, mapHandles: false));
+            // The code goes as text, even if it looks like a handle. As JuliaEval with
+            // ReturnHandle does, registers any functions the code exposed.
+            try
+            {
+                return Raising(() => CreateHandle("CallFromExcel.handle_eval", new object[] { JuliaExpressionToString(JuliaExpression) }, mapHandles: false));
+            }
+            finally
+            {
+                AddInCommands.AfterReply();
+            }
         }
 
         // TRUE if Handle was a live handle created from VBA, now freed. FALSE if it isn't one

@@ -142,15 +142,14 @@ end
 
     # ExcelError - unlike Inf/NaN above (which only ever produce 2036/2042 from Julia's own
     # numeric values), every documented Excel error code round-trips exactly through Julia when it
-    # originates as a genuine VBA error - see ExcelError's docstring (CallFromExcel.jl) for why this is
-    # a distinct type rather than a String.
+    # originates as a genuine VBA error - see ExcelError's docstring (CallFromExcel.jl).
     for code in keys(CallFromExcel.EXCEL_ERROR_NAMES)
         @test CallFromExcel.decode_from_xl("!$code") == CallFromExcel.ExcelError(code)
         @test round_trip(CallFromExcel.ExcelError(code))
     end
 
-    # "V" format - compact encoding for arrays of Float64 (see encode_for_xl(::Vector{Float64})/
-    # (::Matrix{Float64}) and the dynamic AbstractArray fallback in src/encode.jl).
+    # "V" format - compact encoding for arrays of Float64 (see encode_for_xl(::Array{Float64,N})
+    # and the dynamic AbstractArray fallback in src/encode.jl).
     @test CallFromExcel.encode_for_xl([1.0, 2.0, 3.0]) == "V1,3;3ff000000000000040000000000000004008000000000000"
     @test CallFromExcel.encode_for_xl([1.0 2.0; 3.0 4.0]) == "V2,2,2;3ff0000000000000400800000000000040000000000000004010000000000000"
 
@@ -465,14 +464,15 @@ end
     @test CallFromExcel.display_results() == false
 
     # start_server dispatches on the request path, with no default: "/eval", "/call" and "/callkw"
-    # reach srv_eval_inner and srv_call_inner, and any other path gets a 404.
+    # reach srv_eval_inner and srv_call_inner, "/ping" is answered without side effects, and any
+    # other path gets a 404.
     let url(path) = "http://127.0.0.1:$(CallFromExcel.xlport[])$path",
         token = CallFromExcel.session_token[],
         post(path, body; headers=["X-CallFromExcel-Token" => token]) =
             CallFromExcel.HTTP.post(url(path), headers, body; status_exception=false)
         # The port file holds the port, the session token, the package version (which the
-        # add-in checks against its own), the project folder, "WSL" or "", and Julia's version,
-        # for Excel to read.
+        # add-in checks against its own), the project folder, "WSL" or "", Julia's version,
+        # and the server token (which Julia's replies carry), for Excel to read.
         @test split(read(CallFromExcel.portfile(), String), "\n") ==
               [string(CallFromExcel.xlport[]), token, string(pkgversion(CallFromExcel)),
                dirname(Base.active_project()),   # Pkg.test's own environment, not the default
@@ -482,6 +482,15 @@ end
         @test CallFromExcel.HTTP.header(post("/ping", ""), "X-CallFromExcel-Server") == CallFromExcel.server_token[]
         @test CallFromExcel.HTTP.header(post("/eval", "1+1"), "X-CallFromExcel-Server") == CallFromExcel.server_token[]
         @test CallFromExcel.HTTP.header(post("/ping", ""; headers=["X-CallFromExcel-Token" => "wrong"]), "X-CallFromExcel-Server") == ""
+        # Replies carry exposed_version() as it is after the request ran, so the add-in registers
+        # functions after a JuliaEval or JuliaInclude only when they changed.
+        exposed(r) = CallFromExcel.HTTP.header(r, "X-CallFromExcel-Exposed")
+        @test exposed(post("/eval", "1+1")) == CallFromExcel.exposed_version()
+        let before = CallFromExcel.exposed_version()
+            r = post("/eval", "header_test(x) = x; CallFromExcel.expose_to_excel(\"header_test\")")
+            @test exposed(r) == CallFromExcel.exposed_version() != before
+            @test exposed(post("/eval", "1+1")) == exposed(r)
+        end
         @test CallFromExcel.project_folder("C:\\p\\Project.toml", "C:\\d\\Project.toml") == "C:\\p"
         @test CallFromExcel.project_folder("C:\\d\\Project.toml", "C:\\d\\Project.toml") == ""
         @test CallFromExcel.project_folder(nothing, "C:\\d\\Project.toml") == ""
@@ -685,7 +694,7 @@ end
 # (it adds ". "), 255 for the others - with only a log warning, and IntelliSense shows the cut
 # text too. So all are kept within 253.
 @testset "Function and argument descriptions fit Excel's limit" begin
-    for file in ("JuliaFunctions.cs", "JuliaCallDiag.cs")
+    for file in ("JuliaFunctions.cs", "JuliaCallDiag.cs", "JuliaHandles.cs", "NamedFunctions.cs")
         src = read(joinpath(@__DIR__, "..", "dotnet-addin", "CallFromExcel.AddIn", "src", file), String)
         for m in eachmatch(r"Description = \"((?:[^\"\\]|\\.)*)\"", src)
             text = replace(m.captures[1], r"\\(.)" => s"\1")
@@ -1370,7 +1379,7 @@ end
 # JuliaEval called from VBA code (the ComServer COM class), and =JuliaCall(...)/=JuliaEval(...)
 # called from a genuine worksheet formula (the XLL) - these are separate implementations with
 # their own real bugs found only by testing the worksheet-formula path directly (see that suite's
-# own WsTest_* functions and dotnet-addin\README.md), unlike the old xlam-only world where a bare
+# own WsTest_* functions), unlike the old xlam-only world where a bare
 # JuliaCall behaved identically either way. This needs a live Excel session, which GitHub Actions
 # doesn't have - so this is skipped in CI (detected via the "CI" environment variable GitHub
 # Actions sets, not the OS: the CI matrix in .github/workflows/Runtests.yml currently runs on
@@ -1386,7 +1395,7 @@ end
 # environment, which could silently differ from the code under test here. pkgdir gives the correct
 # folder on any machine, unlike a hard-coded path.
 if get(ENV, "CI", "false") != "true" && Sys.iswindows()
-    @testset "VBA test suite (dotnet-addin's modTest.RunTests, requires Excel + the C# add-in built/registered locally)" begin
+    @testset "VBA test suite (modTest.RunTests in workbooks/TestCallFromExcel.xlsm, requires Excel + the C# add-in built/registered locally)" begin
         script = joinpath(@__DIR__, "..", "dotnet-addin", "vba", "Run-VbaTests.ps1")
         project_options = "--project=$(pkgdir(CallFromExcel))"
         proc = run(ignorestatus(`powershell -ExecutionPolicy Bypass -File $script -CommandLineOptions $project_options`))

@@ -41,9 +41,10 @@ namespace CallFromExcel.AddIn
         // push #N/A into each old topic. The RTD update makes Excel recalculate each such cell,
         // which asks for a topic under the new generation (creating the object again, in
         // Excel's dependency order), and the old topic, no longer used, is disposed.
-        // Called after JuliaLaunch (the worksheet function) and the ribbon's Launch Julia button
-        // - not from the shared JuliaLaunch.Launch, which the COM server also calls from its own
-        // copy of this assembly, without Excel-DNA. Asks Julia for its session tag, so a
+        // Called by JuliaFunctions.AfterLaunch, after JuliaLaunch (the worksheet function, and
+        // VBA's through AddInCommands) and the ribbon's Launch Julia button - not from the shared
+        // JuliaLaunch.Launch, which the COM server calls from its own copy of this assembly,
+        // without Excel-DNA. Asks Julia for its session tag, so a
         // launch that found the same Julia already running changes nothing, while a Julia
         // restarted any way (closed and relaunched, from VBA, or serve_xl from a REPL) is
         // caught here. Queued as a macro, to run after the calculation JuliaLaunch may be in.
@@ -205,8 +206,8 @@ namespace CallFromExcel.AddIn
             if (ExcelDnaUtil.IsInFunctionWizard()) return "#Disabled in Function Wizard!";
             // An error argument is returned, not passed to Julia as JuliaCall would, because
             // #N/A is how a handle cell says its object isn't there yet: Observe gives #N/A
-            // while Julia builds it, and InvalidateAll gives #N/A until it is rebuilt after a
-            // restart. Passing that on would run the function on an error, possibly at length,
+            // while Julia builds it, and InvalidateAll gives #N/A until it is rebuilt (after a
+            // restart, or Rebuild Objects). Passing that on would run the function on an error, possibly at length,
             // and create a stray object at each step of a chain of handles, all replaced as
             // soon as the upstream handle arrives. Only top-level arguments are checked: a
             // handle is a single cell, so an error inside an array is data, not a handle.
@@ -338,7 +339,7 @@ namespace CallFromExcel.AddIn
                 // so the next recalculation tries again rather than keeping the error for as
                 // long as the arguments are unchanged (tested: a create before JuliaLaunch
                 // succeeds on the next recalculation after it). Completing a topic that has
-                // already delivered a value is different - see InvalidateAll.
+                // already delivered a value is different - see the comment on AfterLaunch.
                 Log("failed " + description + ": " + Convert.ToString(result));
                 observer.OnNext(result);
                 observer.OnCompleted();

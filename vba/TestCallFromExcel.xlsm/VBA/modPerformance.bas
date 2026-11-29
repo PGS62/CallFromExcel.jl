@@ -50,12 +50,18 @@ Option Private Module
 'Expression = fill("xxx",1000,1000)
 'Average time in JuliaEval   0.220096425001975          Averaged over 20 calls
 '--------------------------------------------------
+'29-Nov-2026 09:45:01       PHILIP-HPZ1
+'CallFromExcel Version = 0.2.0-DEV
+'Commit = v0.1.7-62-g3d024bf
+'Expression = fill("xxx",1000,1000)
+'Average time in JuliaEval   0.877314085001126          Averaged over 20 calls
+'--------------------------------------------------
 Private Sub SimpleSpeedTest()
 
-          ' Const Expression As String = "fill(""xxx"",1000,1000)"
-          ' Const NumCalls = 20
-          Const Expression As String = "1+1"
-          Const NumCalls = 1000
+           Const Expression As String = "fill(""xxx"",1000,1000)"
+           Const NumCalls = 20
+          'Const Expression As String = "1+1"
+          'Const NumCalls = 1000
           Const UseLinux As Boolean = False
           Dim i As Long
           Dim Res As Variant
@@ -79,48 +85,55 @@ Private Sub SimpleSpeedTest()
 14        Debug.Print "'--------------------------------------------------"
 15    End Sub
 
-      '--------------------------------------------------
-      '29-Oct-2025 18:37:22       PHILIP-HPZ1
-      'Expression = 1+1
-      'Average time in JuliaEval   6.16188229999898E-03       Averaged over 1000 calls
-      '--------------------------------------------------
-      '22-Dec-2025 15:58:22       MSI
-      'Expression = 1+1
-      'Average time in JuliaEval   0.015039338300001          Averaged over 1000 calls
-      '--------------------------------------------------
-      '18-Aug-2026 20:09:02       MSI
-      'Expression = 1+1
-      'Average time in JuliaEval   1.32635509999818E-03       Averaged over 1000 calls
-      '--------------------------------------------------
-      '08-Nov-2026 11:03:46       MSI
-      'Expression = 1+1
-      'Average time in JuliaEval   1.60134200006723E-04       Averaged over 1000 calls' '1st run using C# code of CallFromExcel.
-      '--------------------------------------------------
-      'CallFromExcel Version = 0.1.0
-      'Commit = d438420
-      'Expression = 1+1
-      'Average time in JuliaEval   1.17278999998234E-04       Averaged over 1000 calls
-      '--------------------------------------------------
+'--------------------------------------------------
+'29-Oct-2025 18:37:22       PHILIP-HPZ1
+'Expression = 1+1
+'Average time in JuliaEval   6.16188229999898E-03       Averaged over 1000 calls
+'--------------------------------------------------
+'22-Dec-2025 15:58:22       MSI
+'Expression = 1+1
+'Average time in JuliaEval   0.015039338300001          Averaged over 1000 calls
+'--------------------------------------------------
+'18-Aug-2026 20:09:02       MSI
+'Expression = 1+1
+'Average time in JuliaEval   1.32635509999818E-03       Averaged over 1000 calls
+'--------------------------------------------------
+'08-Nov-2026 11:03:46       MSI
+'Expression = 1+1
+'Average time in JuliaEval   1.60134200006723E-04       Averaged over 1000 calls' '1st run using C# code of CallFromExcel.
+'--------------------------------------------------
+'CallFromExcel Version = 0.1.0
+'Commit = d438420
+'Expression = 1+1
+'Average time in JuliaEval   1.17278999998234E-04       Averaged over 1000 calls
+'--------------------------------------------------
+'29-Nov-2026 09:43:40       PHILIP-HPZ1
+'CallFromExcel Version = 0.2.0-DEV
+'Commit = v0.1.7-62-g3d024bf
+'Expression = 1+1
+'Average time in JuliaEval   5.28542099986225E-04       Averaged over 1000 calls
+  '--------------------------------------------------
 
-      '========================================================================================================================
-      'Running method PerformanceTest
-      'Time now = 2026-08-03 18:01:11
-      'JuliaExcel Version = 107
-      'Computer = MSI
-      'Latency test
-      'Average time for JuliaEval("1+1") = 7.96316399984062 miliseconds (averaged over 500 calls)
-      'Two-way data transport test
-      'Average time for JuliaCall("identity", vector of length 100,000) = 1.48447485999204 seconds (averaged over 10 calls)
-      'One-way data transport test, Excel to Julia
-      'Average time for JuliaCall("sum", vector of length 100,000) = 1.27661278001033 seconds (averaged over 10 calls)
-      'One-way data transport test, Julia to Excel
-      'Average time for JuliaEval("collect((1:100000).*pi)") = 0.294781249994412 seconds (averaged over 10 calls)
 
-      '========================================================================================================================
-      'Running method PerformanceTest
-      'Time now = 2026-08-04 15:53:30
-      'JuliaExcel Version = 109 <- Version 109 had experimental code to use UTF-8 for Excel-> Julia and Julia->Excel _
-       communication.Julia To Excel gets faster Excel To Julia gets slower.
+'========================================================================================================================
+'Running method PerformanceTest
+'Time now = 2026-08-03 18:01:11
+'JuliaExcel Version = 107
+'Computer = MSI
+'Latency test
+'Average time for JuliaEval("1+1") = 7.96316399984062 miliseconds (averaged over 500 calls)
+'Two-way data transport test
+'Average time for JuliaCall("identity", vector of length 100,000) = 1.48447485999204 seconds (averaged over 10 calls)
+'One-way data transport test, Excel to Julia
+'Average time for JuliaCall("sum", vector of length 100,000) = 1.27661278001033 seconds (averaged over 10 calls)
+'One-way data transport test, Julia to Excel
+'Average time for JuliaEval("collect((1:100000).*pi)") = 0.294781249994412 seconds (averaged over 10 calls)
+
+'========================================================================================================================
+'Running method PerformanceTest
+'Time now = 2026-08-04 15:53:30
+'JuliaExcel Version = 109 <- Version 109 had experimental code to use UTF-8 for Excel-> Julia and Julia->Excel _
+ communication.Julia To Excel gets faster Excel To Julia gets slower.
 'Computer = MSI
 'Latency test
 'Average time for JuliaEval("1+1") = 8.14005120001093 miliseconds (averaged over 500 calls)
@@ -426,6 +439,22 @@ Private Sub SimpleSpeedTest()
 'Average time for JuliaEval("collect((1:100000).*pi)") = 7.42962000658736E-03 seconds (averaged over 10 calls)
 'One-way data transport (AbstractRange), Julia to Excel
 'Average time for JuliaEval("(1:100000).*pi") = 1.05511100031435E-02 seconds (averaged over 10 calls)
+'========================================================================================================================
+'Running method PerformanceTest
+'Time now = 2026-11-29 09:49:44
+'CallFromExcel Version = 0.2.0-DEV
+'Commit = v0.1.7-62-g3d024bf
+'Computer = PHILIP-HPZ1
+'Latency test
+'Average time for JuliaEval("1+1") = 0.483481199480593 miliseconds (averaged over 500 calls)
+'Two-way data transport test
+'Average time for JuliaCall("identity", vector of 100,000 doubles) = 6.80191600229591E-02 seconds (averaged over 10 calls)
+'One-way data transport test, Excel to Julia
+'Average time for JuliaCall("sum", vector of 100,000 doubles) = 5.57806800119579E-02 seconds (averaged over 10 calls)
+'One-way data transport test, Julia to Excel
+'Average time for JuliaEval("collect((1:100000).*pi)") = 1.95875599980354E-02 seconds (averaged over 10 calls)
+'One-way data transport (AbstractRange), Julia to Excel
+'Average time for JuliaEval("(1:100000).*pi") = 0.027227870002389 seconds (averaged over 10 calls)
 '========================================================================================================================
 Function PerformanceTest() As String
           Const NumCallsOnePlusOne As Long = 500

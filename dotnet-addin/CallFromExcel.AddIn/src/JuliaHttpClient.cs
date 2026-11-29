@@ -153,7 +153,9 @@ namespace CallFromExcel.AddIn
             if (response.KeepAlive) Return(connection); else connection.Dispose();
             if (response.StatusCode != 200)
             {
-                throw new InvalidOperationException("#HTTP " + response.StatusCode + ": " + response.ReasonPhrase + "! " + response.Body);
+                // No "#...!" here: a worksheet function adds them (JuliaFunctions.ErrorText), and VBA
+                // gets the message as it is.
+                throw new InvalidOperationException("HTTP " + response.StatusCode + " (" + response.ReasonPhrase + "): " + response.Body);
             }
             result = response.Body;
             LastExposedVersion = response.Exposed;

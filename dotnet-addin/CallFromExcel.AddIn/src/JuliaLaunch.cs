@@ -64,7 +64,7 @@ namespace CallFromExcel.AddIn
             {
                 throw new ArgumentException(
                     "CommandLineOptions cannot include the -L or --load options. Instead use JuliaLaunch " +
-                    "without that option and then use JuliaCall(\"include\",\"path_to_file\")");
+                    "without that option and then use JuliaInclude(\"path_to_file\")");
             }
             string result = commandLineOptions.Trim();
             if (!hasInteractive)

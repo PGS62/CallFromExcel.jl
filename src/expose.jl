@@ -423,7 +423,7 @@ function _check_excel_name(excel_name::String, is_default::Bool)
     if length(excel_name) > 255
         throw(ArgumentError("`$excel_name` is too long for an Excel function name (more than 255 characters).$how"))
     elseif !occursin(_EXCEL_NAME, excel_name)
-        throw(ArgumentError("`$excel_name` isn't a valid Excel function name: it may contain only letters, digits, `_` and `.`, and must start with a letter or `_`.$how"))
+        throw(ArgumentError("`$excel_name` isn't a valid Excel function name: it may contain only letters, digits, `_` and `.`, and must start with a letter, `_` or `\\`.$how"))
     elseif occursin(_CELL_REFERENCE, first(split(excel_name, '.')))
         throw(ArgumentError("`$excel_name` can't be an Excel function name: Excel would read it, or its part before the first `.`, as a cell reference."))
     elseif startswith(lowercase(excel_name), "julia")

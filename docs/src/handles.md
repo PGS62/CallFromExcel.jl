@@ -29,7 +29,7 @@ A handle's object stays in Julia while a formula that creates it exists. Edit or
 Formulas with the same function and the same arguments share one object, as do copies of a cell, and recalculating - even with Ctrl+Alt+F9 - doesn't rebuild it. So `=JuliaEval("rand(3)", TRUE)` keeps its first random numbers. To get a separate, or new, object, change an input, for example an extra argument that the Julia function ignores. The ribbon's [Rebuild Objects](ribbon.md) button rebuilds every handle's object, for example after you change the Julia code that builds them; from VBA, `Application.Run "JuliaHandleInvalidateAll"` does the same.
 
 ### Volatile arguments
-A handle formula whose arguments change at every recalculation - because it uses a volatile function such as `RAND`, `RANDARRAY`, `NOW`, `OFFSET` or `INDIRECT`, directly or through the cells it refers to - can't keep a handle. In automatic calculation, each new handle makes Excel recalculate its cell, which then has new arguments, so another handle is created, and so on. CallFromExcel notices after a few rounds and returns an error saying the arguments change at every recalculation. Instead:
+A handle formula whose arguments change at every recalculation - because it uses a volatile function such as `RAND`, `RANDARRAY`, `NOW`, `OFFSET` or `INDIRECT`, directly or through the cells it refers to - can't keep a handle. In automatic calculation, each new handle makes Excel recalculate its cell, which then has new arguments, so another handle is created, and so on. CallFromExcel notices after a few rounds (each about one [RTD throttle interval](#Excel's-RTD-throttle-interval), so roughly 6 seconds by default) and returns an error saying the arguments change at every recalculation. Instead:
 
 - generate the data in Julia, e.g. `=JuliaEval("rand(1000)", TRUE)` rather than `=JuliaCallHandle("identity", RANDARRAY(1000))`;
 - if the result needn't stay in Julia, use `JuliaCall`, e.g. `=JuliaCall("sum", RANDARRAY(1000))`;
@@ -41,6 +41,16 @@ A function that changes its argument, such as `push!` or `sort!`, changes the st
 
 ### When Julia restarts
 `JuliaLaunch` (in a worksheet formula or from VBA), and the ribbon's Launch Julia button, notice a new Julia session and rebuild every handle's object in it, in the order Excel's dependencies require. A cell that defines functions the handles need should refer to the launch cell, so that it is recalculated first, e.g. `=IF(LEN(Z1)>0, JuliaInclude("C:\MyCode\models.jl"))` where `Z1` holds `=JuliaLaunch()`. Until then - for example after Julia is restarted from the REPL with `serve_xl` - a handle from the old session gives an error saying it was not found.
+
+### Excel's RTD throttle interval
+Handles use Excel's RTD (real-time data) mechanism, and Excel passes RTD updates to cells at most once per _throttle interval_: 2 seconds unless it has been changed. So after Julia restarts, or after Rebuild Objects, a handle cell can show `#N/A` for up to that long before it is rebuilt. In automatic calculation, a cell that has just created a handle is also recalculated once more, one interval later. This keeps the same handle and creates no new object. To see or change the interval, use VBA's Immediate window (Alt+F11, then Ctrl+G):
+
+```vba
+? Application.RTD.ThrottleInterval
+Application.RTD.ThrottleInterval = 0    ' pass updates on as soon as possible
+```
+
+The setting applies to all of Excel, not just CallFromExcel. It affects every RTD source, such as market-data feeds, and Excel remembers it between sessions. A smaller interval makes rebuilds quicker, but other RTD feeds may then recalculate more often and use more CPU. You rarely need to change it.
 
 ### Strings that look like handles are handles
 Any string matching the pattern `jl:<label>#<id>@<session>` is taken to be a handle, whether a formula returned it or it was typed. If its object has been freed, or it comes from an earlier Julia session (for example, saved in a workbook), the call gives a "not found" error, rather than passing the string to Julia.

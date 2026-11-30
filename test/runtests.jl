@@ -965,6 +965,40 @@ end
         "DateFormat.\n- B Booleans.\n\nLast paragraph."
     @test split(r[10], "\x1f") == ["which fields to convert.\n\nA second paragraph, for this argument.", "anything."]
     @test split(r[5], "\x1f")[1] == "which fields to convert. A second paragraph, for this argument."
+
+    # Markup that Base's docstrings use and a tooltip can't show: admonitions and footnote
+    # definitions are left out, footnote references and a sentence left with nothing to "see"
+    # go, and math becomes plain text.
+    include_string(Main, """
+        \"\"\"
+            expose_doc_markup(x, p, m)
+
+        Compute ``x^p \\\\pmod m``, like ``\\\\sqrt{x^{k-1}} \\\\le \\\\frac{a}{b}`` [^K62].
+
+        !!! compat "Julia 1.4"
+            This function requires Julia 1.4 or later.
+
+        For more information, see [^K62], [^B96].
+
+        [^K62]: Donald Knuth.
+            A continued footnote.
+
+        Last paragraph.
+        \"\"\"
+        expose_doc_markup(x, p, m) = x
+        """)
+    C.expose_to_excel("expose_doc_markup")
+    r = rows()["jl.expose_doc_markup"]
+    @test r[9] == "Compute x^p (mod m), like √(x^(k-1)) ≤ (a)/(b).\n\nLast paragraph."
+    @test r[3] == "Compute x^p (mod m), like √(x^(k-1)) ≤ (a)/(b)."
+    @test C._plain("it is *not* the _binomial coefficient_, as u*a + v*b and a_i are") ==
+          "it is not the binomial coefficient, as u*a + v*b and a_i are"
+
+    # An argument with an empty name - destructured, as LinearAlgebra.norm's first is - is
+    # argN, as is #unused#.
+    include_string(Main, "expose_doc_destructured((a, b), p) = a + p")
+    C.expose_to_excel("expose_doc_destructured")
+    @test split(rows()["jl.expose_doc_destructured"][4], "\x1f") == ["arg1", "p"]
     empty!(C._exposed)
 end
 

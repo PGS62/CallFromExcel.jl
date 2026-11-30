@@ -46,7 +46,7 @@ Descriptions, shown by Excel's Function Wizard and IntelliSense, come from the f
 docstring unless given: the text after the signature, up to the first heading, describes the
 function, and an `# Arguments` list (``- `name`: description``) its arguments.
 IntelliSense's tooltip shows them in full, keeping paragraphs and list items but leaving out
-code blocks; the Function Wizard, limited by Excel to 255 characters, shows the first
+code blocks, admonitions and footnotes, with simple LaTeX maths as plain text; the Function Wizard, limited by Excel to 255 characters, shows the first
 paragraph of the description, and each argument's description, shortened to fit.
 `argdescriptions` replaces the docstring's, position by position, where not empty.
 
@@ -99,8 +99,9 @@ function _expose(f, julia_name::String, m::Method; name=nothing, description::Ab
     # nothing - or, if it rebuilt the object, set off the add-in's recalculation loop.
     handle && volatile && throw(ArgumentError("`volatile=true` can't be combined with `handle=true`: a handle keeps its object while the arguments are unchanged, so recalculating it at every calculation would do nothing."))
     nrequired = _nrequired(f, m)
-    # An argument with no name (f(::Int, y)) is called #unused# by Julia: arg1, arg2... instead.
-    argnames = [startswith(string(a), "#") ? "arg$k" : string(a)
+    # An argument with no name (f(::Int, y)) is called #unused# by Julia, or for some methods
+    # (LinearAlgebra.norm's first) has an empty name: arg1, arg2... instead.
+    argnames = [isempty(string(a)) || startswith(string(a), "#") ? "arg$k" : string(a)
                 for (k, a) in enumerate(Base.method_argnames(m)[2:end])]
     excel_name = name === nothing ? "jl." * julia_name : String(name)
     _check_excel_name(excel_name, name === nothing)
@@ -368,10 +369,44 @@ function _docstring(f, m)
     length(found) == 1 ? only(found) : ""
 end
 
-# Markdown to one line of plain text: links keep their text, code and bold lose their marks.
+# Markdown to one line of plain text: links keep their text, code and bold lose their marks,
+# footnote references ([^1]) go, and math (``...``) becomes plain text as _plain_math gives it.
 function _plain(s::AbstractString)
+    s = replace(s, r"``([^`]+)``" => m -> _plain_math(m[3:end-2]))
     s = replace(s, r"\[([^\]]*)\]\([^)]*\)" => s"\1")
+    s = replace(s, r"\s*,?\s*\[\^[^\]]+\]" => "")
     s = replace(s, "`" => "", "**" => "")
+    # Italics, *word* or _word_, but not u*a + v*b or a_i, where a letter or digit touches
+    # the mark on the outside.
+    s = replace(s, r"(?<![\w*])\*([^*\s][^*]*?)\*(?![\w*])" => s"\1")
+    s = replace(s, r"(?<![\w])_([^_\s][^_]*?)_(?![\w])" => s"\1")
+    strip(replace(s, r"\s+" => " "))
+end
+
+# LaTeX as plain text, for the commonest commands in docstrings' math (``...``); any other
+# command loses its backslash.
+const _LATEX_SYMBOLS = Dict(
+    "le" => "≤", "leq" => "≤", "ge" => "≥", "geq" => "≥", "ne" => "≠", "neq" => "≠",
+    "cdot" => "·", "times" => "×", "pm" => "±", "infty" => "∞", "approx" => "≈",
+    "ldots" => "...", "dots" => "...", "cdots" => "...", "in" => "∈", "to" => "→",
+    "sum" => "Σ", "prod" => "∏", "int" => "∫", "partial" => "∂", "sqrt" => "√",
+    "alpha" => "α", "beta" => "β", "gamma" => "γ", "delta" => "δ", "epsilon" => "ε",
+    "varepsilon" => "ε", "theta" => "θ", "lambda" => "λ", "mu" => "μ", "pi" => "π",
+    "sigma" => "σ", "tau" => "τ", "phi" => "φ", "omega" => "ω", "Gamma" => "Γ",
+    "Delta" => "Δ", "Sigma" => "Σ", "Omega" => "Ω")
+
+function _plain_math(s::AbstractString)
+    # Sub- and superscripts in braces first, so they don't nest in other commands' braces:
+    # x^{k-1} -> x^(k-1); a single character needs none.
+    s = replace(s, r"([_^])\{([^{}]*)\}" => s"\1(\2)")
+    s = replace(s, r"\\pmod\s*\{?([^}\s]*)\}?" => s"(mod \1)")
+    s = replace(s, r"\\sqrt\{([^{}]*)\}" => s"√(\1)")
+    s = replace(s, r"\\frac\{([^{}]*)\}\{([^{}]*)\}" => s"(\1)/(\2)")
+    s = replace(s, r"\\binom\{([^{}]*)\}\{([^{}]*)\}" => s"binomial(\1, \2)")
+    s = replace(s, r"\\(?:mathrm|operatorname|text|mathbf|mathit)\{([^{}]*)\}" => s"\1")
+    s = replace(s, r"\\(?:left|right|,|;|!|quad)" => "")
+    s = replace(s, r"\\([A-Za-z]+)" => m -> get(_LATEX_SYMBOLS, m[2:end], m[2:end]))
+    s = replace(s, r"[{}]" => "")
     strip(replace(s, r"\s+" => " "))
 end
 
@@ -407,22 +442,36 @@ end
 const _HEADING = r"^#+\s"
 
 # The docstring's whole description, for IntelliSense: everything after its signature up to
-# the first heading, as _plain_paragraphs gives it. Fenced code blocks are left out, as a
-# tooltip can't show them as code.
+# the first heading, as _plain_paragraphs gives it. Left out, as a tooltip can't show them
+# well: fenced code blocks, admonitions (!!! note, !!! compat "Julia 1.4"...) and footnote
+# definitions ([^1]: ...), each with its indented lines, and a sentence left saying only
+# "see" once footnote references are gone ("For more information, see [^1], [^2].").
 function _doc_full_description(doc::AbstractString)
     lines, i = _after_signature(doc)
     kept = String[]
     infence = false
+    inblock = false        # in an admonition or footnote definition
     while i <= length(lines) && !(!infence && occursin(_HEADING, lines[i]))
         l = lines[i]
+        i += 1
         if startswith(lstrip(l), "```")
             infence = !infence
-        elseif !infence
-            push!(kept, l)
+            continue
         end
-        i += 1
+        infence && continue
+        if startswith(l, "!!!") || occursin(r"^\[\^[^\]]+\]:", l)
+            inblock = true
+            continue
+        end
+        if inblock
+            (isempty(strip(l)) || startswith(l, " ") || startswith(l, "\t")) && continue
+            inblock = false
+        end
+        push!(kept, l)
     end
-    _plain_paragraphs(join(kept, '\n'))
+    text = _plain_paragraphs(join(kept, '\n'))
+    paragraphs = filter(p -> !occursin(r"^(For more information, )?[Ss]ee( also)?:?\.?$", p), split(text, "\n\n"))
+    join(paragraphs, "\n\n")
 end
 
 # A list item's first line: "- ", "* ", "+ ", "1. " or "1) ".

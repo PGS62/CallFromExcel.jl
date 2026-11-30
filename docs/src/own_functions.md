@@ -1,6 +1,6 @@
 # Your own worksheet functions
 
-Instead of `=JuliaCall("birthday", A1)`, a Julia function can be a worksheet function of its own, `=jl.birthday(A1)`, with its arguments and description shown by Excel's Insert Function (fx) dialog and in the tooltips as you type. Mark it with `@excel`:
+Instead of `=JuliaCall("birthday", A1)`, a Julia function can be a worksheet function of its own, `=jl.birthday(A1)`. Mark it with `@excel`:
 
 ```julia
 """
@@ -17,6 +17,10 @@ The probability that, in a group of people, at least two share a birthday.
 end
 ```
 
+The docstring does double duty: as well as documenting the function in Julia, it gives Excel its help. As you type the formula, a tooltip shows the function's arguments, its description (the docstring's first paragraph after the signature) and a description of the argument you're on (from the `# Arguments` list). The Insert Function (fx) dialog shows them too. There's nothing to register by hand and no separate file to keep in step: change the docstring, re-include the file, and Excel's help changes with it.
+
+![Typing =jl.birthday(23 in a cell, with a tooltip showing the function's arguments, its description and that of the argument being typed, all taken from the docstring](assets/images/birthday.png)
+
 Include the file - with [`JuliaInclude`](@ref juliainclude), or the ribbon's Include button - and `=jl.birthday(23)` works in any cell of any open workbook, returning 0.507: in a group of just 23 people, it's more likely than not that two share a birthday. `broadcast=true` makes it work on ranges too: with the numbers 1 to 60 in A1:A60, `=jl.birthday(A1:A60)` returns a column of 60 probabilities, ready to chart. Typing `=jl.` lists all such functions. A Julia function that's already defined, including one from a package, can be made available without changing its definition with `expose_to_excel`, for example `expose_to_excel("hypot")`, or `expose_to_excel(LinearAlgebra.det)` for `=jl.det(A1:C3)`.
 
 `@excel` and `expose_to_excel` take the same options:
@@ -24,7 +28,7 @@ Include the file - with [`JuliaInclude`](@ref juliainclude), or the ribbon's Inc
 |Option|Description|
 |:-----|:----------|
 |`name`|The Excel name. Default `"jl."` followed by the Julia name. The prefix keeps your functions apart from Excel's own (when names clash, Excel's built-in function wins) and from cell references: `abc123` is a cell, `jl.abc123` isn't. A name without it, such as `name="BIRTHDAY"`, is allowed. A name Excel can't use is refused with an error saying why: one with characters Excel doesn't allow (`push!`), one Excel would read as a cell reference, one beginning with `Julia` (reserved for the add-in's functions), or one differing only in case from a name already in use, since Excel ignores case.|
-|`description`, `argdescriptions`|Descriptions of the function and of each argument, for the Insert Function dialog. By default they come from the docstring: the first paragraph after the signature, and the `# Arguments` list. Each is cut to 253 characters, Excel's limit.|
+|`description`, `argdescriptions`|Descriptions of the function and of each argument, for the tooltip shown as you type and the Insert Function dialog. By default they come from the docstring: the first paragraph after the signature, and the `# Arguments` list. Each is cut to 253 characters, Excel's limit.|
 |`broadcast`|Which arguments, given a range, are broadcast over - see below. Default `false`, none.|
 |`handle`|`true` to return a [handle](handles.md) to the result, which stays in Julia, rather than the result itself - see below. Default `false`.|
 |`volatile`|`true` to recalculate at every calculation, as Excel's `NOW` and `RAND` do - see below. Default `false`.|

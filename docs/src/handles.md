@@ -13,7 +13,7 @@ The matrix is built once and stays in Julia, however many formulas use it. A han
 
 In the demo below, `jl.sample` (a [worksheet function of your own](own_functions.md), exposed with `handle=true`) returns a handle to 100 million random numbers - about 95 times as many as fit in a worksheet column. `length`, `mean`, `std` and `jl.histogram` all work on the same object in Julia, and only their small results come back to Excel. Changing σ rebuilds the sample and everything that uses it.
 
- * The annotations in brown text ("Formula at...") are to make what's happening in the demo clearer. They won't appear when you try CallFromExcel for yourself!
+ * The annotations in brown text ("Formula at...") are to make what's happening in the demo clearer. They won't appear when you try CallFromExcel for yourself.
  * Replay the GIF by refreshing your browser (F5).
 
 ![A worksheet function returning a handle to 100 million random numbers kept in Julia, with length, mean, std and a histogram computed from it, and recalculated when an input changes](assets/images/handles.gif)
@@ -62,4 +62,4 @@ If an argument to `JuliaCallHandle`, or to a function exposed with `handle=true`
 VBA can pass handles from cells to `jl.JuliaCall` etc. Handles that VBA creates, with `jl.JuliaCallHandle` or `jl.JuliaEvalHandle`, belong to no formula, so they last until `jl.JuliaHandleRelease` or `jl.JuliaHandleReleaseAll` frees them, or Julia exits. (Calling the worksheet function through `Application.Run` or `Evaluate` gives a handle that is freed straight away.)
 
 ### Labels for your own types
-The label is the name of the object's type, without its module or parameters (`Array` for a `Matrix{Float64}`). To choose your own, add a method to `CallFromExcel.handle_label`, for example (inspired by common practice on bank trading desks) `CallFromExcel.handle_label(x::YieldCurve) = "Curve_$(x.currency)"`, so that a sheet shows `jl:Curve_USD#3@k3x9`. The label is worked out once, when the handle is created, and any `#`, `@`, whitespace or control character in it is replaced by `_`.
+The label is the name of the object's type, without its module or parameters (`Array` for a `Matrix{Float64}`). To choose your own, add a method to `CallFromExcel.handle_label`, for example (on a bank's derivative desk) `CallFromExcel.handle_label(x::YieldCurve) = "Curve_$(x.currency)_$(x.floatingindex)"`, so that a sheet shows `jl:Curve_USD_SOFR#3@k3x9`. The label is worked out once, when the handle is created, and any `#`, `@`, whitespace or control character in it is replaced by `_`.

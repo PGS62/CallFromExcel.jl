@@ -16,7 +16,7 @@ CallFromExcel is an Excel add-in that lets you use any Julia function in a works
 ## Demo
 Here's a quick demonstration of CallFromExcel's functions in action.
  * See how the Julia session on the left responds to the action in Excel on the right, once `display_results(true)` has been called (the formula at B6 does this).
- * The annotations in brown text ("Formula at...") are to make what's happening in the demo clearer. They won't appear when you try CallFromExcel for yourself!
+ * The annotations in brown text ("Formula at...") are to make what's happening in the demo clearer. They won't appear when you try CallFromExcel for yourself.
  * Replay the GIF by refreshing your browser (F5).
 
 ![Calling Julia from Excel worksheet formulas with JuliaLaunch, JuliaEval and JuliaCall, with the Julia REPL echoing each call](assets/images/demo.gif)

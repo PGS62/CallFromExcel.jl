@@ -51,7 +51,7 @@ The worksheet functions, each linking to its documentation. There are also [func
 |<a name="juliaisrunning"></a>[JuliaIsRunning](https://pgs62.github.io/CallFromExcel.jl/stable/functions/#juliaisrunning)|Returns TRUE if an instance of Julia is running and "listening" to the current Excel session, or FALSE otherwise.|
 |<a name="juliaexcelpid"></a>[JuliaExcelPID](https://pgs62.github.io/CallFromExcel.jl/stable/functions/#juliaexcelpid)|Returns the process id of the current Excel session.|
 |[JuliaCallHandle](https://pgs62.github.io/CallFromExcel.jl/stable/functions/#juliacallhandle)|Call a named Julia function and return a handle to the result, which stays in Julia for other functions to use.|
-|[JuliaHandleInfo](https://pgs62.github.io/CallFromExcel.jl/stable/functions/#juliahandleinfo)|Information about object handles: how many are live, or recent events.|
+|[JuliaHandleInfo](https://pgs62.github.io/CallFromExcel.jl/stable/functions/#juliahandleinfo)|Information about object handles: how many are live, recent events, or the objects Julia holds.|
 
 &nbsp;
 

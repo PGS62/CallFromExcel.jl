@@ -14,6 +14,8 @@ Julia process (saved in a workbook, or held by an Excel that outlived its Julia)
 =#
 
 const _handles = Dict{Int,Any}()
+# Each stored object's handle text, for handle_list: the label is worked out once, at creation.
+const _handle_texts = Dict{Int,String}()
 const _handle_counter = Ref(0)
 const _handle_session = Ref("")
 
@@ -49,8 +51,10 @@ _clean_label(label) = replace(string(label), r"[#@\s\p{Z}\p{Cc}\p{Cf}]" => "_")
 
 function _store_handle(x)
     id = (_handle_counter[] += 1)
+    text = "jl:" * _clean_label(handle_label(x)) * "#" * string(id) * "@" * _session_tag()
     _handles[id] = x
-    "jl:" * _clean_label(handle_label(x)) * "#" * string(id) * "@" * _session_tag()
+    _handle_texts[id] = text
+    text
 end
 
 """
@@ -110,7 +114,10 @@ _text_response in comms.jl.)
 """
 function handle_free(key::String)
     id, session = _parse_handle_key(key)
-    session == _handle_session[] && delete!(_handles, id)
+    if session == _handle_session[]
+        delete!(_handles, id)
+        delete!(_handle_texts, id)
+    end
     nothing
 end
 
@@ -126,5 +133,25 @@ handle_session() = _session_tag()
 "Number of objects currently stored for handles."
 handle_count() = length(_handles)
 
+"""
+    handle_list()
+
+The objects currently stored for handles, oldest first, for the add-in's
+`JuliaHandleInfo("objects")`: a header row ("Handle", "Bytes") and a row for each object,
+with its handle and `Base.summarysize` - the memory it uses, including everything it refers
+to (`sizeof` would give only the outer struct for a `Dict` or a `DataFrame`). An object
+whose size can't be measured has an empty cell.
+"""
+function handle_list()
+    ids = sort!(collect(keys(_handles)))
+    result = Matrix{Any}(undef, 1 + length(ids), 2)
+    result[1, 1], result[1, 2] = "Handle", "Bytes"
+    for (i, id) in enumerate(ids)
+        result[i+1, 1] = _handle_texts[id]
+        result[i+1, 2] = try Base.summarysize(_handles[id]) catch; missing end
+    end
+    result
+end
+
 "Drop every stored object."
-handle_clear() = (empty!(_handles); 0)
+handle_clear() = (empty!(_handles); empty!(_handle_texts); 0)

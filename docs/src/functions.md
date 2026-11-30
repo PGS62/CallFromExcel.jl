@@ -11,7 +11,7 @@ These functions can be used in worksheet formulas. A call that fails returns a s
 |[JuliaEval](@ref juliaeval)|Evaluate a Julia expression and return the result to an Excel worksheet, or with `ReturnHandle` TRUE, a [handle](handles.md) to the result.|
 |[JuliaInclude](@ref juliainclude)|Load a Julia source file into the Julia process, to make additional functions available via `JuliaEval` and `JuliaCall`.|
 |[JuliaSetVar](@ref juliasetvar)|Set a global variable in the Julia process.|
-|[JuliaHandleInfo](@ref juliahandleinfo)|Information about object handles: how many are live, or recent events.|
+|[JuliaHandleInfo](@ref juliahandleinfo)|Information about object handles: how many are live, recent events, or the objects Julia holds.|
 |[JuliaIsRunning](@ref juliaisrunning)|Returns TRUE if an instance of Julia is running and "listening" to the current Excel session, or FALSE otherwise.|
 |[JuliaExcelPID](@ref juliaexcelpid)|Returns the process id of the current Excel session. Only needed if more than one Excel instance is running - pass it to `serve_xl` to say which one to attach to.|
 
@@ -126,14 +126,14 @@ JuliaSetVar(VariableName, RefersTo)
 **Example.** With prices in B1:B5, `=JuliaSetVar("prices", B1:B5)` makes them a Julia variable, and then `=JuliaEval("diff(log.(prices))")` returns their log returns as a column.
 
 ## [`JuliaHandleInfo`](@id juliahandleinfo)
-Information about object handles: how many are live, or recent events.
+Information about object handles: how many are live, recent events, or the objects Julia holds.
 ```
 JuliaHandleInfo(Type)
 ```
 
 |Argument|Description|
 |:-------|:----------|
-|`Type`|`"count"` for the number of live handles created by worksheet formulas, and of objects Julia holds (which includes those created from VBA). `"events"` for a column of recent create and release events, newest last.|
+|`Type`|`"count"` for the number of live handles created by worksheet formulas, and of objects Julia holds (which includes those created from VBA). `"events"` for a column of recent create and release events, newest last. `"objects"` for two columns, headed `Handle` and `Bytes`, with a row for each object Julia holds, oldest first: its handle, and the memory it uses (Julia's `Base.summarysize`, which includes everything the object refers to).|
 
 ## [`JuliaIsRunning`](@id juliaisrunning)
 Returns TRUE if an instance of Julia is running and "listening" to the current Excel session, or FALSE otherwise.

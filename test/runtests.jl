@@ -754,10 +754,21 @@ CallFromExcel.handle_label(x::HandleTestLabelled) = x.label
     @test startswith(C.handle_create("HandleTestLabelled", ""), "jl:#")
     @test occursin(pattern, C.handle_eval("x -> 2x"))              # a closure's type name has '#'
 
+    # handle_list: a header, then each stored object's handle and size, oldest first.
+    list = C.handle_list()
+    @test list[1, :] == ["Handle", "Bytes"]
+    @test size(list, 1) == C.handle_count() + 1
+    @test h in list[2:end, 1]
+    @test all(x -> x isa Int && x >= 0, list[2:end, 2])   # 0 for the closure above
+    big = C.handle_eval("zeros(1000)")
+    @test C.handle_list()[end, :] == [big, Base.summarysize(zeros(1000))]
+    C.handle_free(key(big))
+
     # Freed, or from another session: not found.
     n = C.handle_count()
     @test C.handle_free(key(h)) === nothing
     @test C.handle_count() == n - 1
+    @test !(h in C.handle_list()[:, 1])
     @test_throws ErrorException C.decode_from_xl("O" * key(h))
     @test_throws ErrorException C.decode_from_xl("O1@zzzz")
 end

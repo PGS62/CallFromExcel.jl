@@ -283,12 +283,12 @@ namespace CallFromExcel.AddIn
         }
 
         // Info types JuliaHandleInfo recognises, as listed in its error for any other.
-        private static readonly string[] InfoTypes = { "count", "events" };
+        private static readonly string[] InfoTypes = { "count", "events", "objects" };
 
         // One function for information about handles, in the style of Excel's INFO(type_text).
-        [ExcelFunction(Description = "Information about object handles: how many are live, or recent events.", HelpTopic = JuliaFunctions.HelpRoot + "juliahandleinfo", IsThreadSafe = false, IsVolatile = true)]
+        [ExcelFunction(Description = "Information about object handles: how many are live, recent events, or the objects Julia holds.", HelpTopic = JuliaFunctions.HelpRoot + "juliahandleinfo", IsThreadSafe = false, IsVolatile = true)]
         public static object JuliaHandleInfo(
-            [ExcelArgument(Name = "Type", Description = "\"count\" for the number of live handles created by worksheet formulas, and of objects Julia holds (including those created from VBA). \"events\" for a column of recent create and release events, newest last.")] object type)
+            [ExcelArgument(Name = "Type", Description = "\"count\": how many handles worksheet formulas hold, and objects Julia holds (including from VBA). \"events\": recent creates and releases, newest last. \"objects\": each object Julia holds, with its handle and size in bytes.")] object type)
         {
             string t = type is string s ? s.Trim().ToLowerInvariant() : "";
             if (t == "count")
@@ -304,6 +304,12 @@ namespace CallFromExcel.AddIn
                 var result = new object[Events.Count, 1];
                 for (int i = 0; i < Events.Count; i++) result[i, 0] = Events[i];
                 return result;
+            }
+            if (t == "objects")
+            {
+                // A header row, then one row per object, oldest first (handle_list in handles.jl).
+                try { return JuliaFunctions.CallForHandles("CallFromExcel.handle_list", new object[0]); }
+                catch (Exception ex) { return JuliaFunctions.ErrorText(ex.Message); }
             }
             return "#Type must be one of: \"" + string.Join("\", \"", InfoTypes) + "\"!";
         }

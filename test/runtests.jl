@@ -3,9 +3,10 @@ using Dates
 using SHA
 using Test
 
-# Must match the hash definition in dotnet-addin/Update-Dist.ps1 exactly.
+# Must match the hash definition in dotnet-addin/Update-Dist.ps1 exactly, including the
+# docs page the add-in embeds for its IntelliSense help.
 function source_hash(projectdir)
-    relpaths = String[]
+    relpaths = ["../../docs/src/functions.md"]
     for (root, _, files) in walkdir(projectdir), f in files
         rel = replace(relpath(joinpath(root, f), projectdir), '\\' => '/')
         startswith(rel, "bin/") || startswith(rel, "obj/") || push!(relpaths, rel)
@@ -703,6 +704,30 @@ end
             text = replace(m.captures[1], r"\\(.)" => s"\1")
             length(text) <= 253 || @error "Description too long ($(length(text)) characters) in $file" text
             @test length(text) <= 253
+        end
+    end
+end
+
+# IntelliSense's tooltips for the add-in's own functions take their descriptions from
+# docs/src/functions.md (IntelliSenseFile.cs), matching each section and argument table row by
+# name to a worksheet function and argument in the add-in, so a rename on either side would
+# silently lose the documented text.
+@testset "functions.md names match the add-in's worksheet functions and arguments" begin
+    srcdir = joinpath(@__DIR__, "..", "dotnet-addin", "CallFromExcel.AddIn", "src")
+    src = join((read(joinpath(srcdir, f), String) for f in readdir(srcdir) if endswith(f, ".cs")), "\n")
+    doc = read(joinpath(@__DIR__, "..", "docs", "src", "functions.md"), String)
+    sections = split(doc, r"\n(?=## \[`)")[2:end]
+    @test length(sections) >= 10
+    for s in sections
+        fname = match(r"^## \[`([^`]+)`\]", s)[1]
+        found = occursin(Regex("public static \\w+ $fname\\("), src)
+        found || @error "functions.md documents $fname, which isn't a worksheet function of the add-in"
+        @test found
+        for row in eachmatch(r"^\|`([^`|]+)`\|"m, s)
+            arg = replace(row[1], r"\.\.\.$" => "")
+            found = occursin("ExcelArgument(Name = \"$arg\"", src)
+            found || @error "functions.md documents argument $arg of $fname, which the add-in doesn't have"
+            @test found
         end
     end
 end

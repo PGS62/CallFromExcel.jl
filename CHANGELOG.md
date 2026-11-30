@@ -34,6 +34,10 @@ A Julia function can now be a worksheet function of its own, `=jl.birthday(A1)` 
 - With `volatile=true`, Excel recalculates the function at every calculation, as it does `NOW` and `RAND`: for functions that read state Excel can't see, such as Julia globals, files or the clock.
 - The add-in registers exposed functions after `JuliaLaunch`, `JuliaInclude` and `JuliaEval`, whether called from a worksheet or VBA (where registration happens when the macro ends). A new ribbon button, Register Functions, does it for functions exposed from the Julia REPL, and VBA can run `Application.Run "JuliaRegisterFunctions"`.
 
+### Fuller help as you type
+
+- The tooltips shown as you type the add-in's own functions (`JuliaLaunch`, `JuliaCall` and the rest) now give the full descriptions from the documentation, rather than versions cut short to fit Excel's limit of 255 characters, which still applies to the Insert Function dialog.
+
 ### Fixes
 
 - `JuliaInclude` (worksheet, VBA and the ribbon's Include button) loaded the file into the `CallFromExcel` module instead of `Main`, so the functions it defined couldn't be called by name from `JuliaCall` or `JuliaEval`. It now loads into `Main`, as `include` at the REPL does.

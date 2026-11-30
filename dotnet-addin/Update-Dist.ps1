@@ -10,7 +10,9 @@
 # Hash definition - must match source_hash in test/runtests.jl exactly: SHA-256 over every
 # file under CallFromExcel.AddIn\ except its bin\ and obj\ folders, in ordinal order of their
 # relative paths (forward slashes), each contributing <path> LF <bytes> LF, with all CR bytes
-# removed so that git's line-ending conversion can't change the result.
+# removed so that git's line-ending conversion can't change the result. Also
+# ..\..\docs\src\functions.md (as "../../docs/src/functions.md"), which the add-in embeds for
+# its IntelliSense help (IntelliSenseFile.cs), so that a docs edit there is a source change too.
 
 $ErrorActionPreference = "Stop"
 
@@ -141,7 +143,7 @@ $files = Get-ChildItem $projectDir -Recurse -File | Where-Object {
     $rel = $_.FullName.Substring($projectRoot.Length)
     -not ($rel.StartsWith("bin\") -or $rel.StartsWith("obj\"))
 }
-$relPaths = [string[]]($files | ForEach-Object { $_.FullName.Substring($projectRoot.Length).Replace('\', '/') })
+$relPaths = [string[]](@($files | ForEach-Object { $_.FullName.Substring($projectRoot.Length).Replace('\', '/') }) + "../../docs/src/functions.md")
 [Array]::Sort($relPaths, [StringComparer]::Ordinal)
 
 # Latin-1 maps each byte to exactly one char and back, so this strips CR bytes byte-exactly.

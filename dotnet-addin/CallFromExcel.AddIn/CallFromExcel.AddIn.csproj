@@ -26,6 +26,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The worksheet functions' documentation, whose descriptions IntelliSense shows in full
+         (IntelliSenseFile.cs). Part of the source hash (Update-Dist.ps1). -->
+    <EmbeddedResource Include="..\..\docs\src\functions.md" LogicalName="functions.md" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- For the ribbon's message boxes (Ribbon.cs). Part of .NET Framework, so nothing to ship. -->
     <Reference Include="System.Windows.Forms" />
   </ItemGroup>

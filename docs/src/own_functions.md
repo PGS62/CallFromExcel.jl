@@ -17,7 +17,7 @@ The probability that, in a group of people, at least two share a birthday.
 end
 ```
 
-The docstring does double duty: as well as documenting the function in Julia, it gives Excel its help. As you type the formula, a tooltip shows the function's arguments, its description (the docstring's first paragraph after the signature) and a description of the argument you're on (from the `# Arguments` list). The Insert Function (fx) dialog shows them too. There's nothing to register by hand and no separate file to keep in step: change the docstring, re-include the file, and Excel's help changes with it.
+The docstring does double duty: as well as documenting the function in Julia, it gives Excel its help. As you type the formula, a tooltip shows the function's arguments, its description (the docstring's text after the signature, however long) and a description of the argument you're on (from the `# Arguments` list). The Insert Function (fx) dialog shows them too. There's nothing to register by hand and no separate file to keep in step: change the docstring, re-include the file, and Excel's help changes with it.
 
 ![Typing =jl.birthday(23 in a cell, with a tooltip showing the function's arguments, its description and that of the argument being typed, all taken from the docstring](assets/images/birthday.png)
 
@@ -28,7 +28,7 @@ Include the file - with [`JuliaInclude`](@ref juliainclude), or the ribbon's Inc
 |Option|Description|
 |:-----|:----------|
 |`name`|The Excel name. Default `"jl."` followed by the Julia name. The prefix keeps your functions apart from Excel's own (when names clash, Excel's built-in function wins) and from cell references: `abc123` is a cell, `jl.abc123` isn't. A name without it, such as `name="BIRTHDAY"`, is allowed. A name Excel can't use is refused with an error saying why: one with characters Excel doesn't allow (`push!`), one Excel would read as a cell reference, one beginning with `Julia` (reserved for the add-in's functions), or one differing only in case from a name already in use, since Excel ignores case.|
-|`description`, `argdescriptions`|Descriptions of the function and of each argument, for the tooltip shown as you type and the Insert Function dialog. By default they come from the docstring: the first paragraph after the signature, and the `# Arguments` list. Each is cut to 253 characters, Excel's limit.|
+|`description`, `argdescriptions`|Descriptions of the function and of each argument, for the tooltip shown as you type and the Insert Function dialog. By default they come from the docstring: the text after the signature, up to the first heading such as `# Arguments` or `# Examples`, and the `# Arguments` list. The tooltip shows them in full, keeping paragraphs and list items, but leaving out code blocks and Markdown marks such as backticks. The Insert Function dialog, which Excel limits to 255 characters, shows only the description's first paragraph and the start of each argument's description.|
 |`broadcast`|Which arguments, given a range, are broadcast over - see below. Default `false`, none.|
 |`handle`|`true` to return a [handle](handles.md) to the result, which stays in Julia, rather than the result itself - see below. Default `false`.|
 |`volatile`|`true` to recalculate at every calculation, as Excel's `NOW` and `RAND` do - see below. Default `false`.|

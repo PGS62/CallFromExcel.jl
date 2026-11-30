@@ -828,7 +828,7 @@ end
         Price a toy swap, with **notional** in [USD](https://example.com)
         and `years` whole.
 
-        More detail, not shown in Excel.
+        More detail, not shown in Excel's Insert Function dialog.
 
         # Arguments
         - `notional`: the notional amount.
@@ -865,12 +865,18 @@ end
     @test split(r[5], "\x1f") == ["the notional amount.", "the fixed rate, as a decimal.",
                                   "Optional. The term.", "Optional."]
     @test r[6] == 2
+    # In full, for IntelliSense: every paragraph up to the first heading, and each argument's
+    # line breaks as Markdown would show them.
+    @test r[9] == "Price a toy swap, with notional in USD and years whole.\n\nMore detail, not shown in Excel's Insert Function dialog."
+    @test split(r[10], "\x1f") == ["the notional amount.", "the fixed rate, as a decimal.",
+                                   "Optional. The term.", "Optional."]
 
-    # Given descriptions win, position by position where not empty.
+    # Given descriptions win, position by position where not empty, in full as well.
     C.expose_to_excel("expose_doc_swap"; description="Mine", argdescriptions=["", "Rate"])
     r = rows()["jl.expose_doc_swap"]
-    @test r[3] == "Mine"
+    @test r[3] == "Mine" && r[9] == "Mine"
     @test split(r[5], "\x1f")[1:3] == ["the notional amount.", "Rate", "Optional. The term."]
+    @test split(r[10], "\x1f")[1:3] == ["the notional amount.", "Rate", "Optional. The term."]
     C.expose_to_excel("expose_doc_swap"; argdescriptions=["", "", "Optional, default 10"])
     @test split(rows()["jl.expose_doc_swap"][5], "\x1f")[3] == "Optional, default 10"
 
@@ -888,6 +894,52 @@ end
     # Long descriptions are cut to Excel's limit.
     @test length(C._fit("x"^300)) == 253 && endswith(C._fit("x"^300), "...")
     @test C._fit("short") == "short"
+
+    # A long, structured docstring, as IntelliSense shows it: paragraphs and list items kept,
+    # code blocks and Markdown marks left out, nothing cut; the dialog gets a shortened first
+    # paragraph.
+    include_string(Main, """
+        \"\"\"
+            expose_doc_long(convert_types, x)
+
+        Reads a file, converting fields as `convert_types` says, at quite some length so that
+        this first paragraph alone goes past the 253 characters Excel allows a description in
+        its Insert Function dialog, which only the shortened copy has to fit within, while the
+        tooltip as you type shows all of it.
+
+        The letters are:
+        1) `N` numbers.
+        2) `D` dates,
+           that respect DateFormat.
+        - `B` Booleans.
+
+        ```julia
+        expose_doc_long("NDB", 1)
+        ```
+
+        Last paragraph.
+
+        # Arguments
+        - `convert_types`: which fields to convert.
+
+          A second paragraph, for this argument.
+        - `x`: anything.
+
+        # Examples
+        Not part of the description.
+        \"\"\"
+        expose_doc_long(convert_types, x) = x
+        """)
+    C.expose_to_excel("expose_doc_long")
+    r = rows()["jl.expose_doc_long"]
+    @test length(r[3]) == 253 && endswith(r[3], "...")
+    @test r[9] == "Reads a file, converting fields as convert_types says, at quite some length so that " *
+        "this first paragraph alone goes past the 253 characters Excel allows a description in its " *
+        "Insert Function dialog, which only the shortened copy has to fit within, while the tooltip as " *
+        "you type shows all of it.\n\nThe letters are:\n1) N numbers.\n2) D dates, that respect " *
+        "DateFormat.\n- B Booleans.\n\nLast paragraph."
+    @test split(r[10], "\x1f") == ["which fields to convert.\n\nA second paragraph, for this argument.", "anything."]
+    @test split(r[5], "\x1f")[1] == "which fields to convert. A second paragraph, for this argument."
     empty!(C._exposed)
 end
 
@@ -1008,7 +1060,7 @@ end
         @excel handle=true excel_test_echo(a, b) = (a, b)
         """)
     r = Dict(r[1] => r for r in eachrow(C.exposed_functions()))
-    @test size(C.exposed_functions(), 2) == 8
+    @test size(C.exposed_functions(), 2) == 10
     @test r["jl.excel_test_square"][7] === true && r["jl.excel_test_scale"][7] === false
     @test r["jl.excel_test_square"][3] == "A square matrix. Returns a handle."
     @test r["jl.excel_test_echo"][3] == "Returns a handle."                  # no docstring
@@ -1021,6 +1073,8 @@ end
     long = repeat("word ", 100)
     C.expose_to_excel("excel_test_plain"; name="jl.plain_long", description=long, handle=true)
     @test length(C._exposed["jl.plain_long"].description) <= 253 && endswith(C._exposed["jl.plain_long"].description, "... Returns a handle.")
+    @test C._exposed["jl.plain_long"].fulldescription == long * "\n\nReturns a handle."   # in full for IntelliSense
+    @test r["jl.excel_test_echo"][9] == "Returns a handle."
     @test occursin("isn't exposed in this Julia session", msg(() -> C.handle_create_exposed("jl.nonesuch", 1)))
 
     # volatile=true: the eighth column tells the add-in to register the function as volatile.

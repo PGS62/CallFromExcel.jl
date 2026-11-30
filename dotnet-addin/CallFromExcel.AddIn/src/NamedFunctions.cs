@@ -102,6 +102,7 @@ namespace CallFromExcel.AddIn
             if (list is ExcelEmpty)
             {
                 AddToLog("nothing to register (" + version + ")");
+                if (WriteIntelliSenseFile(new List<IntelliSenseFile.Function>())) ExcelDna.IntelliSense.IntelliSenseServer.Refresh();
                 registeredVersion = version;
                 return 0;
             }
@@ -116,6 +117,7 @@ namespace CallFromExcel.AddIn
             var functionAttributes = new List<object>();
             var argumentAttributes = new List<List<object>>();
             var newSignatures = new Dictionary<string, string>();
+            var fullHelp = new List<IntelliSenseFile.Function>();
             for (int i = 0; i < rows.GetLength(0); i++)
             {
                 string excelName = Convert.ToString(rows[i, 0]);
@@ -126,6 +128,14 @@ namespace CallFromExcel.AddIn
                 int nRequired = Convert.ToInt32(rows[i, 5]);
                 bool handle = Convert.ToBoolean(rows[i, 6]);
                 bool isVolatile = Convert.ToBoolean(rows[i, 7]);
+                // Every function, changed or not: the file lists them all.
+                fullHelp.Add(new IntelliSenseFile.Function
+                {
+                    Name = excelName,
+                    Description = Convert.ToString(rows[i, 8]),
+                    ArgumentNames = argNames,
+                    ArgumentDescriptions = SplitList(rows[i, 9]),
+                });
 
                 // Only what's new or changed. Each registration takes one of Excel-DNA's export
                 // slots, which aren't freed when a name is registered again: re-registering 50
@@ -159,17 +169,21 @@ namespace CallFromExcel.AddIn
                 argumentAttributes.Add(args);
                 AddToLog("register " + excelName + "(" + string.Join(", ", argNames) + ") -> " + juliaName + (handle ? ", returning a handle" : "") + (isVolatile ? ", volatile" : ""));
             }
+            // A full description can change without the shortened one doing so, so the file is
+            // written (if different) whether or not anything is registered.
+            bool helpChanged = WriteIntelliSenseFile(fullHelp);
             if (lambdas.Count == 0)
             {
+                if (helpChanged) ExcelDna.IntelliSense.IntelliSenseServer.Refresh();
                 registeredVersion = version;
                 AddToLog("nothing new or changed (" + version + ")");
                 return 0;
             }
             ExcelIntegration.RegisterLambdaExpressions(lambdas, functionAttributes, argumentAttributes);
             foreach (var kv in newSignatures) registeredSignatures[kv.Key] = kv.Value;
-            // IntelliSense reads the registered functions when the add-in loads; without this it
-            // doesn't show the arguments of functions registered later (the Function Wizard
-            // and Ctrl+Shift+A, which ask Excel, do).
+            // IntelliSense reads the registered functions, and the file, when the add-in loads;
+            // without this it doesn't show the arguments of functions registered later (the
+            // Function Wizard and Ctrl+Shift+A, which ask Excel, do).
             ExcelDna.IntelliSense.IntelliSenseServer.Refresh();
             registeredVersion = version;
             AddToLog("registered " + lambdas.Count + " (" + version + ")");
@@ -197,6 +211,14 @@ namespace CallFromExcel.AddIn
             var result = new object[Log.Count, 1];
             for (int i = 0; i < Log.Count; i++) result[i, 0] = Log[i];
             return result;
+        }
+
+        // The full-length help IntelliSense shows (IntelliSenseFile); true if the file changed.
+        private static bool WriteIntelliSenseFile(List<IntelliSenseFile.Function> functions)
+        {
+            bool written = IntelliSenseFile.Write(functions, out string error);
+            if (error != null) AddToLog("IntelliSense file not written: " + error);
+            return written;
         }
 
         private static string[] SplitList(object cell)

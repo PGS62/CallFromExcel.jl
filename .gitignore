@@ -8,6 +8,8 @@
 /dotnet-addin/**/bin/
 /dotnet-addin/**/obj/
 /dotnet-addin/**/harness_out.txt
+# Written beside the .xll by the add-in, when the VBA tests load it from dist (IntelliSenseFile.cs).
+/dotnet-addin/dist/*.intellisense.xml
 /docs/build/
 /docs/Manifest.toml
 /docs/src/assets/images/

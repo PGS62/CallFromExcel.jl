@@ -13,6 +13,8 @@ namespace CallFromExcel.AddIn
     {
         public void AutoOpen()
         {
+            // Before Install: IntelliSense only reads the file if it exists when it starts.
+            IntelliSenseFile.Write(new IntelliSenseFile.Function[0], out _);
             IntelliSenseServer.Install();
         }
 

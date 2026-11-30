@@ -7,8 +7,8 @@ registers each as a worksheet function that forwards its arguments to _call_expo
 handle=true, to handle_create_exposed).
 =#
 
-# Excel name => (f, julia, description, argnames, argdescriptions, nrequired, bcast, asvector,
-# handle, volatile)
+# Excel name => (f, julia, description, argnames, argdescriptions, fulldescription,
+# fullargdescriptions, nrequired, bcast, asvector, handle, volatile)
 const _exposed = Dict{String,Any}()
 
 # Separates the arguments' names, and their descriptions, in one string for the add-in.
@@ -43,9 +43,12 @@ The Excel function's arguments are those of the method with the most positional 
 Excel: left out at the end of a call, they take their defaults.
 
 Descriptions, shown by Excel's Function Wizard and IntelliSense, come from the function's
-docstring unless given: the first paragraph after the signature describes the function, and
-an `# Arguments` list (``- `name`: description``) its arguments. `argdescriptions` replaces
-the docstring's, position by position, where not empty.
+docstring unless given: the text after the signature, up to the first heading, describes the
+function, and an `# Arguments` list (``- `name`: description``) its arguments.
+IntelliSense's tooltip shows them in full, keeping paragraphs and list items but leaving out
+code blocks; the Function Wizard, limited by Excel to 255 characters, shows the first
+paragraph of the description, and each argument's description, shortened to fit.
+`argdescriptions` replaces the docstring's, position by position, where not empty.
 
 # Broadcasting
 
@@ -118,23 +121,34 @@ function _expose(f, julia_name::String, m::Method; name=nothing, description::Ab
         [a in listed for a in argnames]
     end
 
+    # Each description twice: shortened to Excel's limit, for registration (the Insert Function
+    # dialog), and in full, for IntelliSense's tooltip, which the add-in gives it in an XML file.
     doc = _docstring(f, m)
-    desc = isempty(description) ? _doc_description(doc) : String(description)
+    desc, fulldesc = isempty(description) ? (_doc_description(doc), _doc_full_description(doc)) :
+                     (String(description), String(description))
     if handle
         # Kept within Excel's limit, and the note kept whole, however long the description.
         note = "Returns a handle."
         desc = isempty(desc) ? note : _fit(desc, 253 - length(note) - 1) * " " * note
+        fulldesc = isempty(fulldesc) ? note : fulldesc * "\n\n" * note
     end
     docargs = _doc_arguments(doc)
     argdescs = map(enumerate(argnames)) do (k, a)
-        d = k <= length(argdescriptions) && !isempty(argdescriptions[k]) ? String(argdescriptions[k]) :
-            get(docargs, a, "")
-        k > nrequired && !startswith(lowercase(d), "optional") && (d = rstrip("Optional. " * uppercasefirst(d)))
-        _fit(d)
+        d, full = if k <= length(argdescriptions) && !isempty(argdescriptions[k])
+            String(argdescriptions[k]), String(argdescriptions[k])
+        else
+            raw = get(docargs, a, "")
+            _plain(raw), _plain_paragraphs(raw)
+        end
+        if k > nrequired && !startswith(lowercase(d), "optional")
+            d = rstrip("Optional. " * uppercasefirst(d))
+            full = rstrip("Optional. " * uppercasefirst(full))
+        end
+        _fit(d), String(full)
     end
     _exposed[excel_name] = (f=f, julia=julia_name, description=_fit(desc), argnames=argnames,
-        argdescriptions=argdescs, nrequired=nrequired, bcast=bcast, asvector=asvector, handle=handle,
-        volatile=volatile)
+        argdescriptions=first.(argdescs), fulldescription=fulldesc, fullargdescriptions=last.(argdescs),
+        nrequired=nrequired, bcast=bcast, asvector=asvector, handle=handle, volatile=volatile)
     _exposed_count[] += 1
     excel_name
 end
@@ -361,8 +375,9 @@ function _plain(s::AbstractString)
     strip(replace(s, r"\s+" => " "))
 end
 
-# The docstring's first paragraph after its signature (indented or fenced code).
-function _doc_description(doc::AbstractString)
+# The docstring's lines, and the index of the first after its signature (indented or fenced
+# code) and the blank lines after that.
+function _after_signature(doc::AbstractString)
     lines = split(doc, '\n')
     i = 1
     skip_blank() = while i <= length(lines) && isempty(strip(lines[i])); i += 1; end
@@ -375,6 +390,12 @@ function _doc_description(doc::AbstractString)
         while i <= length(lines) && (startswith(lines[i], "    ") || startswith(lines[i], "\t")); i += 1; end
     end
     skip_blank()
+    lines, i
+end
+
+# The docstring's first paragraph after its signature, for registration.
+function _doc_description(doc::AbstractString)
+    lines, i = _after_signature(doc)
     para = String[]
     while i <= length(lines) && !isempty(strip(lines[i])) && !startswith(lines[i], "#")
         push!(para, lines[i]); i += 1
@@ -382,7 +403,54 @@ function _doc_description(doc::AbstractString)
     _plain(join(para, " "))
 end
 
-# The docstring's "# Arguments" list: argument name => description.
+# A Markdown heading, which ends the description ("# Arguments", "# Examples"...).
+const _HEADING = r"^#+\s"
+
+# The docstring's whole description, for IntelliSense: everything after its signature up to
+# the first heading, as _plain_paragraphs gives it. Fenced code blocks are left out, as a
+# tooltip can't show them as code.
+function _doc_full_description(doc::AbstractString)
+    lines, i = _after_signature(doc)
+    kept = String[]
+    infence = false
+    while i <= length(lines) && !(!infence && occursin(_HEADING, lines[i]))
+        l = lines[i]
+        if startswith(lstrip(l), "```")
+            infence = !infence
+        elseif !infence
+            push!(kept, l)
+        end
+        i += 1
+    end
+    _plain_paragraphs(join(kept, '\n'))
+end
+
+# A list item's first line: "- ", "* ", "+ ", "1. " or "1) ".
+const _LIST_ITEM = r"^\s*([-*+]|[0-9]+[.)])\s"
+
+# Markdown to plain text keeping its layout: paragraphs (separated by blank lines) stay
+# separate, and each list item starts a line; other line breaks are spaces, as in Markdown.
+# Each line is as _plain gives it.
+function _plain_paragraphs(s::AbstractString)
+    paragraphs = String[]
+    for para in split(strip(s), r"\n[ \t]*\n")
+        out = String[]
+        for l in split(para, '\n')
+            isempty(strip(l)) && continue
+            if isempty(out) || occursin(_LIST_ITEM, l)
+                push!(out, l)
+            else
+                out[end] *= " " * l
+            end
+        end
+        isempty(out) || push!(paragraphs, join(_plain.(out), '\n'))
+    end
+    join(paragraphs, "\n\n")
+end
+
+# The docstring's "# Arguments" list: argument name => description, as Markdown, with its
+# line breaks (an item continued on further lines, perhaps after a blank line), for _plain
+# or _plain_paragraphs.
 function _doc_arguments(doc::AbstractString)
     result = Dict{String,String}()
     lines = split(doc, '\n')
@@ -394,13 +462,15 @@ function _doc_arguments(doc::AbstractString)
         if (c = match(item, l)) !== nothing
             current = String(strip(c[1]))
             result[current] = c[2]
-        elseif current !== nothing && !isempty(strip(l)) && (startswith(l, " ") || startswith(l, "\t"))
-            result[current] *= " " * l                 # an item continued on the next line
+        elseif current !== nothing && isempty(strip(l))
+            result[current] *= "\n"                    # perhaps a paragraph break within the item
+        elseif current !== nothing && (startswith(l, " ") || startswith(l, "\t"))
+            result[current] *= "\n" * strip(l)         # an item continued on the next line
         elseif startswith(l, "#") || !isempty(strip(l))
             break                                      # the list has ended
         end
     end
-    Dict(k => _plain(v) for (k, v) in result)
+    Dict(k => String(strip(v)) for (k, v) in result)
 end
 
 # Excel-DNA's limit for descriptions is 255 characters; 253 as for the add-in's own (see
@@ -441,17 +511,20 @@ end
 
 The exposed functions, for the add-in: one row per function, with columns Excel name,
 Julia name, description, argument names, argument descriptions (each joined by "\\x1f"),
-the number of required arguments, whether it returns a handle, and whether it is volatile.
-`nothing` when there are
-none: Excel has no empty arrays, so the add-in can't decode one.
+the number of required arguments, whether it returns a handle, whether it is volatile, and
+the full description and argument descriptions. The first descriptions are shortened to
+Excel's limit, for registration (the Insert Function dialog); the full ones, which may have
+line breaks, are for IntelliSense. `nothing` when there are none: Excel has no empty arrays,
+so the add-in can't decode one.
 """
 function exposed_functions()
     isempty(_exposed) && return nothing
     names = sort!(collect(keys(_exposed)))
-    result = Matrix{Any}(undef, length(names), 8)
+    result = Matrix{Any}(undef, length(names), 10)
     for (i, n) in enumerate(names)
         e = _exposed[n]
-        result[i, :] = [n, e.julia, e.description, join(e.argnames, _ARGSEP), join(e.argdescriptions, _ARGSEP), e.nrequired, e.handle, e.volatile]
+        result[i, :] = [n, e.julia, e.description, join(e.argnames, _ARGSEP), join(e.argdescriptions, _ARGSEP),
+                        e.nrequired, e.handle, e.volatile, e.fulldescription, join(e.fullargdescriptions, _ARGSEP)]
     end
     result
 end

@@ -53,8 +53,14 @@ arguments may be left out. By default that's the method with the most positional
 
 Trailing arguments are optional in Excel when a method without them takes the same first
 arguments, by name: those with default values (`f(a, b=2)`), and those of a method such as
-`f(A)` alongside `f(A, vl, vu)`. Left out at the end of a call, they aren't passed, and
+`cond(x)` alongside `cond(x, p)`. Left out at the end of a call, they aren't passed, and
 Julia calls the method that takes the arguments given.
+
+```julia
+expose_to_excel(bitstring)                       # =jl.bitstring(0.1)
+expose_to_excel(LinearAlgebra.eigvals; nargs=1)  # =jl.eigvals(A1:C3)
+expose_to_excel(evalpoly; broadcast=:z)          # =jl.evalpoly(A1:A20, B1:B3), a column
+```
 
 Descriptions, shown by Excel's Function Wizard and IntelliSense, come from the function's
 docstring unless given: the text after the signature, up to the first heading, describes the

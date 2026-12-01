@@ -21,9 +21,9 @@ The docstring does double duty: as well as documenting the function in Julia, it
 
 ![Typing =jl.birthday(23 in a cell, with a tooltip showing the function's arguments, its description and that of the argument being typed, all taken from the docstring](assets/images/birthday.png)
 
-Include the file - with [`JuliaInclude`](@ref juliainclude), or the ribbon's Include button - and `=jl.birthday(23)` works in any cell of any open workbook, returning 0.507: in a group of just 23 people, it's more likely than not that two share a birthday. `broadcast=true` makes it work on ranges too: with the numbers 1 to 60 in A1:A60, `=jl.birthday(A1:A60)` returns a column of 60 probabilities, ready to chart. Typing `=jl.` lists all such functions. A Julia function that's already defined, including one from a package, can be made available without changing its definition with `expose_to_excel`, for example `expose_to_excel("hypot")`, or `expose_to_excel(LinearAlgebra.det)` for `=jl.det(A1:C3)`.
+Include the file - with [`JuliaInclude`](@ref juliainclude), or the ribbon's Include button - and `=jl.birthday(23)` works in any cell of any open workbook, returning 0.507: in a group of just 23 people, it's more likely than not that two share a birthday. `broadcast=true` makes it work on ranges too: with the numbers 1 to 60 in A1:A60, `=jl.birthday(A1:A60)` returns a column of 60 probabilities, ready to chart. Typing `=jl.` lists all such functions. Functions you didn't write, from Julia itself or a package, can be worksheet functions too: see [Exposing existing functions](#Exposing-existing-functions).
 
-`@excel` and `expose_to_excel` take the same options:
+`@excel` and `expose_to_excel` take the same options (and `expose_to_excel` two more, `nargs` and `method`, to choose a method - see [Which method](#Which-method)):
 
 |Option|Description|
 |:-----|:----------|
@@ -35,6 +35,29 @@ Include the file - with [`JuliaInclude`](@ref juliainclude), or the ribbon's Inc
 
 See also [`@excel`](@ref) and [`expose_to_excel`](@ref) in the [Julia API](api.md).
 
+## Exposing existing functions
+
+`@excel` is for functions you write. Any other Julia function - from Julia itself, a standard library or a package - can be made a worksheet function, without changing or wrapping it, with `expose_to_excel`. Its help as you type comes from its docstring, as with `@excel`. This can be done from a worksheet:
+
+```
+=JuliaEval("using LinearAlgebra; expose_to_excel(pinv; nargs=1)")
+```
+
+and then `=jl.pinv(A1:B2)` returns the pseudo-inverse of a matrix, even of a singular one, for which `MINVERSE` gives `#NUM!`. To have functions available whenever Julia starts, put the calls, with the `using` lines they need, in a file you include. Pass the function itself, `expose_to_excel(pinv)`, rather than its name as a string, `expose_to_excel("pinv")`, which in a formula needs doubled quotes.
+
+Some examples, each to be run in Julia, with `using LinearAlgebra` for `cond` and `eigvals`, and `using Statistics` (with the Statistics package installed) for `quantile`:
+
+|Julia|In Excel|
+|:----|:-------|
+|`expose_to_excel(bitstring)`|`=jl.bitstring(0.1)` shows the 64 bits Excel stores for 0.1, which isn't exactly 0.1.|
+|`expose_to_excel(cond)`|`=jl.cond(A1:B2)` gives the condition number of a matrix and `=jl.cond(A1:B2, 1)` its condition number in the 1-norm, as `cond`'s second argument is optional.|
+|`expose_to_excel(eigvals; nargs=1)`|`=jl.eigvals(A1:C3)` gives the eigenvalues of a matrix. `nargs=1` picks the method with one argument, rather than `eigvals(A, vl, vu)`, which is for symmetric matrices only.|
+|`expose_to_excel(quantile; method=which(quantile, (AbstractVector, Real)))`|`=jl.quantile(A1:A100, 0.95)` gives the 95th percentile of the data. `method` picks the method taking data and a probability, rather than `quantile(f, v, p)`.|
+|`expose_to_excel(evalpoly; broadcast=:z)`|`=jl.evalpoly(A1:A20, B1:B3)` evaluates the polynomial with coefficients B1:B3 at each value in A1:A20, giving a column of 20 results.|
+|`expose_to_excel(hypot; name="HYPOT")`|`=HYPOT(3, 4)` returns 5, under a name of your choosing.|
+
+Functions that take only whole numbers, such as `binomial` or `Dates.monthname`, fail with a `MethodError`, as the numbers in cells arrive in Julia as floating-point numbers (`Float64`). For those, write a small function of your own with `@excel` that converts them, as in `@excel binom(n, k) = binomial(Int(n), Int(k))`.
+
 ## Points to note
 
 ### Optional arguments
@@ -43,10 +66,10 @@ Arguments with default values (`days=365`) are optional: leave them out at the e
 ### Which method
 Which method runs is up to Julia's dispatch, from the arguments the formula gives. But Excel shows one method's arguments and description, and needs to know which arguments can be left out. `@excel` follows the method it's attached to. `expose_to_excel` follows the method with the most arguments, not counting methods with a variable number of arguments (`f(x...)`), unless told otherwise:
 
-- `nargs=n` picks the method with `n` arguments, counting those with default values, and the most general if there are several: `expose_to_excel(eigvals; nargs=1)` gives `=jl.eigvals(A)`, described as eigenvalues of a matrix.
-- `method=m` picks the method `m` itself, as Julia's `which` returns it: `expose_to_excel(quantile; method=which(quantile, (AbstractVector, Real)))` gives `=jl.quantile(v, p)`.
+- `nargs=n` picks the method with `n` arguments, counting those with default values, and the most general if there are several, as in `expose_to_excel(eigvals; nargs=1)`.
+- `method=m` picks the method `m` itself, as Julia's `which` returns it, as in `expose_to_excel(quantile; method=which(quantile, (AbstractVector, Real)))`.
 
-With `expose_to_excel`, an argument is optional if a method without it takes the same first arguments, going by their names: those with default values, as with `@excel`, and those of other methods, as in `eigvals(A)` alongside `eigvals(A, vl, vu)`, where `=jl.eigvals(A1:C3)` and `=jl.eigvals(A1:C3, 0, 5)` both work.
+See [Exposing existing functions](#Exposing-existing-functions) for what these give. With `expose_to_excel`, an argument is optional if a method without it takes the same first arguments, going by their names: those with default values, as with `@excel`, and those of other methods, as in `cond(x)` alongside `cond(x, p)`, so that `=jl.cond(A1:B2)` and `=jl.cond(A1:B2, 1)` both work.
 
 ### Ranges are passed whole
 By default a range arrives in Julia as a matrix (a single cell as a single value), as with `JuliaCall`. An argument declared `::AbstractVector` receives a vector, from a single cell, a row or a column.

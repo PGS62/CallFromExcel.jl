@@ -33,7 +33,7 @@ jobs:
       # breaking the tree hash the General registry checks.)
       - run: git config --global core.autocrlf true
       - uses: actions/checkout@v7
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/setup-dotnet@v6
         with:
           global-json-file: dotnet-addin/global.json
       - name: Build the add-in (Release)

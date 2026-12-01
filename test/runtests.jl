@@ -911,10 +911,65 @@ end
     r = rows()["jl.expose_doc_none"]
     @test r[3] == "" && r[5] == "\x1f" && r[6] == 2
 
-    # Several methods: the non-varargs one with most arguments, all required (separate lines).
+    # Several methods: the non-varargs one with most arguments. The others take its first
+    # arguments, so its last ones are optional - dispatch picks the method when called.
     C.expose_to_excel("expose_doc_methods")
     r = rows()["jl.expose_doc_methods"]
-    @test r[4] == join(["a", "b", "c"], "\x1f") && r[6] == 3
+    @test r[4] == join(["a", "b", "c"], "\x1f") && r[6] == 1
+    @test split(r[5], "\x1f") == ["", "Optional.", "Optional."]
+
+    # A shorter method with other first arguments doesn't make arguments optional.
+    include_string(Main, """
+        expose_pick_q(f, v, p) = 1
+        expose_pick_q(v, p) = 2
+        """)
+    C.expose_to_excel("expose_pick_q")
+    @test C._exposed["jl.expose_pick_q"].nrequired == 3
+
+    # nargs: the method with that many arguments, the most general if several - the one
+    # whose signature most others' fall within, then one taking a range of numbers.
+    include_string(Main, """
+        \"\"\"
+            expose_pick_n(A, tol)
+        With a tolerance.
+        \"\"\"
+        expose_pick_n(A, tol) = 1
+        \"\"\"
+            expose_pick_n(x::Number)
+        A number.
+        \"\"\"
+        expose_pick_n(x::Number) = 2
+        \"\"\"
+            expose_pick_n(A::AbstractMatrix)
+        A matrix.
+        \"\"\"
+        expose_pick_n(A::AbstractMatrix) = 3
+        expose_pick_n(A::Matrix{Float64}) = 4
+        expose_pick_n(A::Matrix{Int}) = 5
+        expose_pick_s(s::Symbol) = 1
+        expose_pick_s(A::AbstractMatrix) = 2
+        expose_pick_s(x::Real) = 3
+        expose_pick_v(x...) = 1
+        """)
+    @test C.expose_to_excel("expose_pick_n") == "jl.expose_pick_n"
+    @test C._exposed["jl.expose_pick_n"].argnames == ["A", "tol"]
+    C.expose_to_excel("expose_pick_n"; nargs=1)
+    e = C._exposed["jl.expose_pick_n"]
+    @test e.argnames == ["A"] && e.nrequired == 1 && e.description == "A matrix."
+    C.expose_to_excel(Main.expose_pick_s; nargs=1)                      # no method contains another
+    @test C._exposed["jl.expose_pick_s"].argnames == ["A"]
+    # method: that method itself.
+    C.expose_to_excel("expose_pick_n"; method=which(Main.expose_pick_n, (Int,)))
+    e = C._exposed["jl.expose_pick_n"]
+    @test e.argnames == ["x"] && e.description == "A number."
+    # Errors say what's wrong.
+    err(f) = try f(); "" catch ex; sprint(showerror, ex) end
+    @test occursin("no method with 3 positional arguments (not counting varargs methods); it has methods with 1 or 2",
+                   err(() -> C.expose_to_excel("expose_pick_n"; nargs=3)))
+    @test occursin("it has only varargs methods", err(() -> C.expose_to_excel("expose_pick_v"; nargs=1)))
+    @test occursin("not both", err(() -> C.expose_to_excel("expose_pick_n"; nargs=1, method=which(Main.expose_pick_n, (Int,)))))
+    @test occursin("must be a Method", err(() -> C.expose_to_excel("expose_pick_n"; method=1)))
+    @test occursin("isn't a method of expose_pick_n", err(() -> C.expose_to_excel("expose_pick_n"; method=which(Main.expose_pick_s, (Symbol,)))))
 
     # Long descriptions are cut to Excel's limit.
     @test length(C._fit("x"^300)) == 253 && endswith(C._fit("x"^300), "...")
@@ -1096,8 +1151,13 @@ end
     jleval("@excel excel_test_d(a, b=2, c=length(a)) = a")              # defined again, as re-including does
     @test C._exposed["jl.excel_test_d"].nrequired == 1
     jleval("excel_test_e(a) = excel_test_e(a, 5); excel_test_e(a, b) = a + b")
-    C.expose_to_excel("excel_test_e")                                   # a hand-written method isn't a default
-    @test C._exposed["jl.excel_test_e"].nrequired == 2
+    C.expose_to_excel("excel_test_e")                                   # a hand-written shorter method too
+    @test C._exposed["jl.excel_test_e"].nrequired == 1
+    jleval("excel_test_e2(a) = 1")
+    jleval("@excel excel_test_e2(a, b) = a + b")                        # but not for @excel
+    @test C._exposed["jl.excel_test_e2"].nrequired == 2
+    jleval("@excel excel_test_e3(a, b::Int=2, c...) = a")
+    @test C._exposed["jl.excel_test_e3"].nrequired == 1
 
     # An unnamed argument gets a name; more arguments from Excel than Julia now takes (an
     # older registration) is an error saying what to do.

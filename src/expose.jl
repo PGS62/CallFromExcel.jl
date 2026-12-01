@@ -29,7 +29,7 @@ tag (as in handles) tells a relaunched Julia apart, whose count could match the 
 exposed_version() = _session_tag() * "#" * string(_exposed_count[])
 
 """
-    expose_to_excel(fn_name; name=nothing, description="", argdescriptions=String[], broadcast=false, handle=false, volatile=false)
+    expose_to_excel(fn_name; name=nothing, nargs=nothing, method=nothing, description="", argdescriptions=String[], broadcast=false, handle=false, volatile=false)
     expose_to_excel(f::Function; ...)
 
 Make a Julia function, named by `fn_name` (evaluated in `Main`) or given itself,
@@ -38,9 +38,23 @@ name. The add-in registers exposed functions after `JuliaLaunch`, `JuliaInclude`
 `JuliaEval`, and when the ribbon's Register Functions button is clicked (for functions
 exposed from the REPL). [`@excel`](@ref) does the same for the method it's attached to.
 
-The Excel function's arguments are those of the method with the most positional arguments
-(not counting varargs methods). Arguments with default values (`f(a, b=2)`) are optional in
-Excel: left out at the end of a call, they take their defaults.
+# Which method
+
+Whichever method is called is chosen by Julia's dispatch, from the arguments Excel passes;
+but Excel shows one method's arguments, names and description, and needs to know which
+arguments may be left out. By default that's the method with the most positional arguments
+(not counting varargs methods). For another:
+
+- `nargs=n`: the method with `n` positional arguments, counting those with default values;
+  if there are several, the most general. `expose_to_excel(eigvals; nargs=1)` gives
+  `eigvals(A)`.
+- `method=m`: the method `m` itself, as `which` returns it, as in
+  `expose_to_excel(quantile; method=which(quantile, (AbstractVector, Real)))`.
+
+Trailing arguments are optional in Excel when a method without them takes the same first
+arguments, by name: those with default values (`f(a, b=2)`), and those of a method such as
+`f(A)` alongside `f(A, vl, vu)`. Left out at the end of a call, they aren't passed, and
+Julia calls the method that takes the arguments given.
 
 Descriptions, shown by Excel's Function Wizard and IntelliSense, come from the function's
 docstring unless given: the text after the signature, up to the first heading, describes the
@@ -84,21 +98,25 @@ calculation calls Julia for every cell using the function, and recalculates the 
 depend on them. `volatile=true` can't be combined with `handle=true`, since a handle keeps
 its object while the arguments are unchanged.
 """
-function expose_to_excel(fn_name::AbstractString; name=nothing, kwargs...)
+function expose_to_excel(fn_name::AbstractString; nargs=nothing, method=nothing, kwargs...)
     f = Main.eval(Meta.parse(fn_name))
-    _expose(f, String(fn_name), _pick_method(f); name=name, kwargs...)
+    _expose_chosen(f, String(fn_name), nargs, method; kwargs...)
 end
 
-function expose_to_excel(f::Function; name=nothing, kwargs...)
-    _expose(f, string(nameof(f)), _pick_method(f); name=name, kwargs...)
+function expose_to_excel(f::Function; nargs=nothing, method=nothing, kwargs...)
+    _expose_chosen(f, string(nameof(f)), nargs, method; kwargs...)
 end
 
-function _expose(f, julia_name::String, m::Method; name=nothing, description::AbstractString="",
+function _expose_chosen(f, julia_name, nargs, method; kwargs...)
+    m = _pick_method(f, julia_name, nargs, method)
+    _expose(f, julia_name, m, _nrequired(f, m); kwargs...)
+end
+
+function _expose(f, julia_name::String, m::Method, nrequired::Int; name=nothing, description::AbstractString="",
                  argdescriptions=String[], broadcast=false, handle::Bool=false, volatile::Bool=false)
     # A handle keeps its object while the arguments are unchanged, so volatility would do
     # nothing - or, if it rebuilt the object, set off the add-in's recalculation loop.
     handle && volatile && throw(ArgumentError("`volatile=true` can't be combined with `handle=true`: a handle keeps its object while the arguments are unchanged, so recalculating it at every calculation would do nothing."))
-    nrequired = _nrequired(f, m)
     # An argument with no name (f(::Int, y)) is called #unused# by Julia, or for some methods
     # (LinearAlgebra.norm's first) has an empty name: arg1, arg2... instead.
     argnames = [isempty(string(a)) || startswith(string(a), "#") ? "arg$k" : string(a)
@@ -154,46 +172,54 @@ function _expose(f, julia_name::String, m::Method; name=nothing, description::Ab
     excel_name
 end
 
-# The method Excel's function follows, by default: the non-varargs method with the most
-# arguments (the first such, if several).
-function _pick_method(f)
+# The method Excel's function follows: `method` if given; else, among the non-varargs
+# methods, the most general with `nargs` positional arguments if given, or the (first) one
+# with the most arguments.
+function _pick_method(f, julia_name, nargs, method)
     ms = collect(methods(f))
-    isempty(ms) && throw(ArgumentError("`$f` has no methods."))
+    isempty(ms) && throw(ArgumentError("`$julia_name` has no methods."))
+    if method !== nothing
+        nargs === nothing || throw(ArgumentError("Give `nargs` or `method`, not both."))
+        method isa Method || throw(ArgumentError("`method` must be a Method, such as `which($julia_name, (AbstractMatrix,))` returns, not $(repr(method))."))
+        any(m -> m === method, ms) || throw(ArgumentError("`method` isn't a method of $julia_name: $method."))
+        return method
+    end
     fixed = filter(m -> !m.isva, ms)
+    if nargs !== nothing
+        candidates = filter(m -> m.nargs - 1 == nargs, fixed)
+        if isempty(candidates)
+            counts = sort(unique(m.nargs - 1 for m in fixed))
+            has = isempty(counts) ? "only varargs methods" :
+                  "methods with $(join(counts, ", ", " or ")) positional arguments"
+            throw(ArgumentError("$julia_name has no method with $nargs positional arguments (not counting varargs methods); it has $has."))
+        end
+        # The most general: the one whose signature most others' fall within (eigvals(A::
+        # AbstractMatrix) before eigvals(A::Bidiagonal)); among equals, one taking what Excel
+        # mostly passes, ranges of numbers, then numbers (rank(A::AbstractMatrix) before
+        # rank(A::QRPivoted)); then the first.
+        takes(m, T) = Tuple{typeof(f), ntuple(_ -> T, nargs)...} <: m.sig
+        score(m) = (count(o -> o !== m && o.sig <: m.sig, candidates), takes(m, Matrix{Float64}), takes(m, Float64))
+        return candidates[argmax(score.(candidates))]
+    end
     candidates = isempty(fixed) ? ms : fixed
     candidates[argmax([c.nargs for c in candidates])]
 end
 
-# How many of m's arguments are required: the fewest among the methods its default values
-# generate. Not judged by file and line, which all code from JuliaEval shares (none:1).
+# How many of m's arguments Excel requires: the fewest any non-varargs method takes whose
+# arguments are named as m's first ones are. So f(a, b=2) has one, as do f(A, vl, vu) and
+# f(A) (dispatch picks the method when called), but not quantile(f, v, p) and quantile(v, p),
+# whose first arguments differ in meaning. Defaults count as such methods: Julia generates
+# f(a) for f(a, b=2).
 function _nrequired(f, m::Method)
     names = Base.method_argnames(m)[2:end]
     nrequired = length(names)
     for other in methods(f)
         n = other.nargs - 1
-        if !other.isva && n < nrequired && Base.method_argnames(other)[2:end] == names[1:n] &&
-           _fills_defaults(other, m)
+        if !other.isva && n < nrequired && Base.method_argnames(other)[2:end] == names[1:n]
             nrequired = n
         end
     end
     nrequired
-end
-
-# Whether `other` is a method Julia generated for m's default values. For f(a, b=2, c=3),
-# Julia adds f(a) and f(a, b), whose bodies call the function itself (slot 1) with their own
-# arguments, then the defaults: f(a, 2, 3). A method written by hand, even one doing the
-# same (f(a) = f(a, 2, 3)), names the function rather than slot 1, and one that does
-# something else doesn't call it at all.
-function _fills_defaults(other::Method, m::Method)
-    code = try
-        Base.uncompressed_ast(other).code
-    catch
-        return false
-    end
-    any(code) do st
-        st isa Expr && st.head === :call && length(st.args) == m.nargs &&
-            all(st.args[k] == Core.SlotNumber(k) for k in 1:other.nargs)
-    end
 end
 
 # The declared type of each of m's arguments: a type parameter's bound (x::T where
@@ -232,11 +258,11 @@ macro excel(exprs...)
             throw(ArgumentError("@excel's options are name=..., description=..., argdescriptions=..., broadcast=..., handle=... and volatile=...; not `$o`."))
         Expr(:kw, o.args[1], esc(o.args[2]))
     end
-    fname, argnames = _def_signature(def)
+    fname, argnames, nrequired = _def_signature(def)
     quote
         $_methods_before[] = $_methods_now($__module__, $(QuoteNode(fname)))
         Base.@__doc__ $(esc(def))
-        $_expose_defined($(esc(fname)), $(string(fname)), $argnames; $(kw...))
+        $_expose_defined($(esc(fname)), $(string(fname)), $argnames, $nrequired; $(kw...))
     end
 end
 
@@ -248,8 +274,8 @@ const _methods_before = Ref(Method[])
 _methods_now(mod::Module, name::Symbol) = isdefined(mod, name) ? collect(methods(getfield(mod, name))) : Method[]
 _methods_now(::Module, _) = Method[]                  # a qualified name: Base.f(...) = ...
 
-# The function name and positional argument names of a definition (nothing for an
-# argument with no name, f(::Int)).
+# The function name, positional argument names (nothing for an argument with no name,
+# f(::Int)) and number of arguments without default values of a definition.
 function _def_signature(def)
     ok = def isa Expr && def.head in (:function, :(=)) && def.args[1] isa Expr
     call = ok ? def.args[1] : nothing
@@ -262,21 +288,22 @@ function _def_signature(def)
                  p.head === :(::) ? (length(p.args) == 1 ? nothing : argname(p.args[1])) :
                  p.head in (:kw, :...) ? argname(p.args[1]) : nothing
     params = filter(p -> !(p isa Expr && p.head === :parameters), call.args[2:end])
-    call.args[1], [argname(p) for p in params]
+    firstdefault = findfirst(p -> p isa Expr && p.head === :kw, params)
+    call.args[1], [argname(p) for p in params], something(firstdefault, length(params) + 1) - 1
 end
 
 # Exposes the method of f just defined by @excel: among the methods that weren't there
 # before (the definition's own, and those its default values generate), the one with the
 # definition's argument names. Not judged by file and line, which all code from JuliaEval
 # shares (none:1).
-function _expose_defined(f, julia_name, argnames; kwargs...)
+function _expose_defined(f, julia_name, argnames, nrequired; kwargs...)
     before = _methods_before[]
     _methods_before[] = Method[]
     matches(m) = m.nargs - 1 == length(argnames) &&
         all(a === nothing || a === b for (a, b) in zip(argnames, Base.method_argnames(m)[2:end]))
     ms = filter(m -> matches(m) && !any(b -> b === m, before), collect(methods(f)))
     length(ms) == 1 || throw(ArgumentError("@excel couldn't tell which method of $julia_name it defined."))
-    _expose(f, julia_name, only(ms); kwargs...)
+    _expose(f, julia_name, only(ms), nrequired; kwargs...)
 end
 
 """
@@ -357,15 +384,19 @@ function _docstring(f, m)
     binding = Base.Docs.Binding(parentmodule(f), nameof(f))
     sig = Base.tuple_type_tail(m.sig)
     found = String[]
+    matching = Pair{Any,String}[]
     for mod in Base.Docs.modules
         meta = Base.Docs.meta(mod)
         haskey(meta, binding) || continue
         for (docsig, ds) in meta[binding].docs
             text = join(string.(ds.text))
-            sig <: docsig && return text
+            sig <: docsig && push!(matching, docsig => text)
             push!(found, text)
         end
     end
+    # Of the docstrings whose signatures take m's, the most specific: some are loose, as
+    # eigvals(A, B)'s, which takes eigvals(A) too.
+    isempty(matching) || return last(matching[argmax([count(o -> d <: first(o), matching) for (d, _) in matching])])
     length(found) == 1 ? only(found) : ""
 end
 

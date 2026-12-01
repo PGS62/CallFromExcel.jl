@@ -41,7 +41,12 @@ See also [`@excel`](@ref) and [`expose_to_excel`](@ref) in the [Julia API](api.m
 Arguments with default values (`days=365`) are optional: leave them out at the end of a call, as in `=jl.birthday(23)`, and Julia uses the defaults; give them to override the defaults, as in `=jl.birthday(23, 366)`. Leaving out a required argument (`=jl.birthday()`), or one before an argument that is given (`=jl.birthday(, 366)`), is an error naming it. Keyword arguments aren't available as worksheet arguments; use [`JuliaCallNamedArgs`](@ref juliacallnamedargs) for those.
 
 ### Which method
-`@excel` follows the method it's attached to. `expose_to_excel` follows the method with the most arguments, not counting methods with a variable number of arguments (`f(x...)`).
+Which method runs is up to Julia's dispatch, from the arguments the formula gives. But Excel shows one method's arguments and description, and needs to know which arguments can be left out. `@excel` follows the method it's attached to. `expose_to_excel` follows the method with the most arguments, not counting methods with a variable number of arguments (`f(x...)`), unless told otherwise:
+
+- `nargs=n` picks the method with `n` arguments, counting those with default values, and the most general if there are several: `expose_to_excel(eigvals; nargs=1)` gives `=jl.eigvals(A)`, described as eigenvalues of a matrix.
+- `method=m` picks the method `m` itself, as Julia's `which` returns it: `expose_to_excel(quantile; method=which(quantile, (AbstractVector, Real)))` gives `=jl.quantile(v, p)`.
+
+With `expose_to_excel`, an argument is optional if a method without it takes the same first arguments, going by their names: those with default values, as with `@excel`, and those of other methods, as in `eigvals(A)` alongside `eigvals(A, vl, vu)`, where `=jl.eigvals(A1:C3)` and `=jl.eigvals(A1:C3, 0, 5)` both work.
 
 ### Ranges are passed whole
 By default a range arrives in Julia as a matrix (a single cell as a single value), as with `JuliaCall`. An argument declared `::AbstractVector` receives a vector, from a single cell, a row or a column.

@@ -29,7 +29,18 @@ A handle's object stays in Julia while a formula that creates it exists. Edit or
 Formulas with the same function and the same arguments share one object, as do copies of a cell, and recalculating - even with Ctrl+Alt+F9 - doesn't rebuild it. So `=JuliaEval("rand(3)", TRUE)` keeps its first random numbers. To get a separate, or new, object, change an input, for example an extra argument that the Julia function ignores. The ribbon's [Rebuild Objects](ribbon.md) button rebuilds every handle's object, for example after you change the Julia code that builds them; from VBA, `Application.Run "JuliaRebuildObjects"` does the same.
 
 ### Volatile arguments
-A handle formula whose arguments change at every recalculation - because it uses a volatile function such as `RAND`, `RANDARRAY`, `NOW`, `OFFSET` or `INDIRECT`, directly or through the cells it refers to - can't keep a handle. In automatic calculation, each new handle makes Excel recalculate its cell, which then has new arguments, so another handle is created, and so on. CallFromExcel notices after a few rounds (each about one [RTD throttle interval](#Excel's-RTD-throttle-interval), so roughly 6 seconds by default) and returns an error saying the arguments change at every recalculation. Instead:
+A handle formula can't keep a handle if its arguments change every time Excel recalculates it, as they do when it uses `RAND`, `RANDARRAY` or `NOW`, directly or through the cells it refers to. (Other volatile functions, such as `OFFSET`, `INDIRECT` and `TODAY`, are fine: they make the cell recalculate, but usually with the same arguments, so it keeps its handle.) For example, take this formula in automatic calculation:
+
+```
+=JuliaCallHandle("identity", RAND())
+```
+
+1. Excel calculates the cell. `RAND()` gives, say, 0.42, so Julia builds an object for `identity(0.42)`, and the cell gets a handle to it.
+2. The handle reaches the cell as an [RTD](#Excel's-RTD-throttle-interval) update. Excel recalculates a cell to show each such update, up to one RTD throttle interval (2 seconds by default) later.
+3. In that recalculation, `RAND()` gives a new number, say 0.87. These are new arguments, so, as with any change of input (see [Same formula, same object](#Same-formula,-same-object)), Julia builds a new object, the cell gets a new handle, and the old object is freed.
+4. The new handle is another RTD update, so Excel recalculates the cell again, and so on, without end.
+
+CallFromExcel notices after a few rounds (roughly 6 seconds by default) and stops the loop: the cell shows an error saying its arguments change at every recalculation. But `RAND` recalculates whenever anything in the workbook does, and the loop then starts again. Instead:
 
 - generate the data in Julia, e.g. `=JuliaEval("rand(1000)", TRUE)` rather than `=JuliaCallHandle("identity", RANDARRAY(1000))`;
 - if the result needn't stay in Julia, use `JuliaCall`, e.g. `=JuliaCall("sum", RANDARRAY(1000))`;

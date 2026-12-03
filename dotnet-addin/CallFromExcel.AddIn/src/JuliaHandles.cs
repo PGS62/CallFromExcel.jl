@@ -120,8 +120,9 @@ namespace CallFromExcel.AddIn
             if (Events.Count > 500) Events.RemoveAt(0);
         }
 
-        // Handle formulas whose arguments change at every calculation - volatile functions such
-        // as RANDARRAY, NOW or OFFSET, directly or in cells they depend on. Each new handle's
+        // Handle formulas whose arguments change at every calculation - RAND, RANDARRAY or NOW,
+        // directly or in cells they depend on (other volatile functions, such as OFFSET, usually
+        // give the same arguments, so the cell keeps its handle and doesn't loop). Each new handle's
         // topic posts an RTD update as it connects (Excel-DNA's ExcelRtdServer.ConnectData does
         // so whenever the topic has a value), which in automatic calculation recalculates the
         // cell; its arguments are then new, so another handle is created, and so on for ever.
@@ -209,8 +210,8 @@ namespace CallFromExcel.AddIn
             }
         }
 
-        private static string CallLoopError(string function) => "#" + function + ": its arguments change at every recalculation (RAND, NOW, OFFSET...?), so it can't keep a handle - see Help!";
-        private const string EvalLoopError = "#JuliaEval: its expression changes at every recalculation (RAND, NOW, OFFSET...?), so it can't keep a handle - see Help!";
+        private static string CallLoopError(string function) => "#" + function + ": its arguments change at every recalculation (RAND, NOW...?), so it can't keep a handle - see Help!";
+        private const string EvalLoopError = "#JuliaEval: its expression changes at every recalculation (RAND, NOW...?), so it can't keep a handle - see Help!";
 
         // Covers both JuliaCall and JuliaCallNamedArgs, so there is no JuliaCallNamedArgsHandle:
         // handle_create treats the arguments as JuliaCallNamedArgs does if one of them is ";",

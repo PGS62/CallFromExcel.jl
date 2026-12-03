@@ -1,5 +1,5 @@
 # Object-handles spike: Julia restarted while Excel stays open. JuliaLaunch notices the new
-# session and rebuilds the handles (JuliaHandles.AfterLaunch -> JuliaHandleInvalidateAll).
+# session and rebuilds the handles (JuliaHandles.AfterLaunch -> JuliaRebuildObjects).
 $ErrorActionPreference = "Stop"
 $xll = "C:\Projects\CallFromExcel\dotnet-addin\CallFromExcel.AddIn\bin\Debug\net48\CallFromExcel.AddIn64.xll"
 $launch = '=JuliaLaunch(FALSE,TRUE,"--project=C:\Projects\CallFromExcel")'

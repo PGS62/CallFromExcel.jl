@@ -69,8 +69,8 @@ namespace CallFromExcel.AddIn
         }
 
         // VBA's way to press Rebuild Objects (the documentation says they do the same).
-        [ExcelCommand(Name = "JuliaHandleInvalidateAll")]
-        public static void InvalidateAll()
+        [ExcelCommand(Name = "JuliaRebuildObjects")]
+        public static void RebuildObjects()
         {
             Ribbon.RebuildObjects(recalculateAll: false);
         }

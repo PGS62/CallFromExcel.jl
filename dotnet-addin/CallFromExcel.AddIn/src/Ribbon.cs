@@ -322,7 +322,7 @@ namespace CallFromExcel.AddIn
         // Rebuild Objects: a new object for every worksheet handle, built by the Julia code as it
         // is now (JuliaHandles.RebuildAll); "and Recalculate All" also does a full recalculation,
         // so formulas without handles use the new code too. Not when Julia isn't running: every
-        // handle cell would show an error until it is. VBA's JuliaHandleInvalidateAll runs it too.
+        // handle cell would show an error until it is. VBA's JuliaRebuildObjects runs it too.
         public void OnRebuildObjects(IRibbonControl control) => RebuildObjects(recalculateAll: false);
 
         public void OnRebuildObjectsRecalculateAll(IRibbonControl control) => RebuildObjects(recalculateAll: true);

@@ -8,7 +8,7 @@ handle=true, to handle_create_exposed).
 =#
 
 # Excel name => (f, julia, description, argnames, argdescriptions, fulldescription,
-# fullargdescriptions, nrequired, bcast, asvector, handle, volatile)
+# fullargdescriptions, nrequired, bcast, handle, volatile)
 const _exposed = Dict{String,Any}()
 
 # Separates the arguments' names, and their descriptions, in one string for the add-in.
@@ -72,8 +72,9 @@ paragraph of the description, and each argument's description, shortened to fit.
 
 # Broadcasting
 
-Excel passes a range as a matrix, and by default the function receives it whole. A range
-given to a *broadcasting* argument is instead broadcast over, as `f.(...)` would, so a
+A range arrives as it does with `JuliaCall` (a column as a vector, a row or a block as a
+matrix), and by default the function receives it whole. A range given to a *broadcasting*
+argument is instead broadcast over, as `f.(...)` would, so a
 function written for single values works on ranges, with one call from Excel. Other
 arguments are passed whole to every call. Which arguments broadcast:
 
@@ -82,7 +83,6 @@ arguments are passed whole to every call. Which arguments broadcast:
   passed whole.
 - `broadcast=(:a, :b)`, or `broadcast=:a` for one: those named.
 
-An argument declared `::AbstractVector` gets a vector from a single cell, row or column.
 Ranges broadcast together must have the same number of rows, or one of them a single row
 (and likewise columns); a column against a row gives a table, as in Excel.
 
@@ -131,7 +131,6 @@ function _expose(f, julia_name::String, m::Method, nrequired::Int; name=nothing,
     _check_excel_name(excel_name, name === nothing)
 
     types = _declared_types(m)
-    asvector = [T <: AbstractVector for T in types]
     bcast = if broadcast === false
         fill(false, length(argnames))
     elseif broadcast === true
@@ -173,7 +172,7 @@ function _expose(f, julia_name::String, m::Method, nrequired::Int; name=nothing,
     end
     _exposed[excel_name] = (f=f, julia=julia_name, description=_fit(desc), argnames=argnames,
         argdescriptions=first.(argdescs), fulldescription=fulldesc, fullargdescriptions=last.(argdescs),
-        nrequired=nrequired, bcast=bcast, asvector=asvector, handle=handle, volatile=volatile)
+        nrequired=nrequired, bcast=bcast, handle=handle, volatile=volatile)
     _exposed_count[] += 1
     excel_name
 end
@@ -345,14 +344,14 @@ function _exposed_entry(excel_name::String)
     e
 end
 
-# The arguments as the exposed function receives them, and whether to broadcast: vectors for
-# arguments declared ::AbstractVector and, when a range reaches a broadcasting argument, every
-# other argument wrapped in Ref - so that f.(xs...) (or f(xs...) when not broadcasting) makes
+# The arguments as the exposed function receives them - as Excel sent them, so as JuliaCall's
+# function would - and whether to broadcast: when a range reaches a broadcasting argument, every
+# other argument is wrapped in Ref - so that f.(xs...) (or f(xs...) when not broadcasting) makes
 # the call. The server keeps them in args_from_xl, so the REPL can repeat the call exactly.
 function _exposed_args(excel_name::String, e, args)
     # Excel's registration is older than Julia's exposure, e.g. re-exposed from the REPL.
     length(args) > length(e.argnames) && throw(ArgumentError("$excel_name now takes $(length(e.argnames)) argument$(length(e.argnames) == 1 ? "" : "s") in Julia, but Excel passed $(length(args)). Click Register Functions on the Julia ribbon tab, so that Excel registers the function as it is now."))
-    xs =Any[e.asvector[k] ? _as_vector(a) : a for (k, a) in enumerate(args)]
+    xs = Any[args...]
     ks = [k for k in eachindex(xs) if e.bcast[k] && xs[k] isa AbstractArray]
     isempty(ks) && return xs, false
     _check_shapes(excel_name, e.argnames, xs, ks)
@@ -370,11 +369,6 @@ function _repl_name(f)
     name = nameof(f)
     isdefined(Main, name) && getfield(Main, name) === f ? string(name) : string(parentmodule(f), ".", name)
 end
-
-# A single cell, row or column as a vector, for an argument declared ::AbstractVector.
-_as_vector(a::AbstractVector) = a
-_as_vector(a::AbstractMatrix) = (size(a, 1) == 1 || size(a, 2) == 1) ? vec(a) : a
-_as_vector(a) = [a]
 
 # Broadcasting would fail (or, in Excel, pad with #N/A): say which two arguments don't fit.
 function _check_shapes(excel_name, argnames, xs, ks)

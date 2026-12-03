@@ -1097,10 +1097,12 @@ end
     @test call("jl.excel_test_scale", [1.0; 2.0;;], [1.0 10.0 100.0]) == [1.0 10.0 100.0; 2.0 20.0 200.0]
     @test occursin("x is 3x1 and factor is 2x1", msg(() -> call("jl.excel_test_scale", [1.0; 2; 3;;], [1.0; 2;;])))
 
-    # Declared ::AbstractVector: passed whole, as a vector, from a cell, row or column.
-    @test call("jl.excel_test_wavg", [1.0; 2.0;;], [1.0 3.0]) == [2.0; 4.0;;]
-    @test call("jl.excel_test_wavg", 1.0, 5.0) == 5.0
-    @test call("jl.excel_test_wavg", 1.0, [2.0; 4.0;;]) == 3.0
+    # Declared ::AbstractVector: not broadcast over, and passed as JuliaCall's function would get
+    # it - a column (from Excel, a Vector) works, but a row (a 1xn Matrix) or a single value don't.
+    @test call("jl.excel_test_wavg", [1.0; 2.0;;], [2.0, 4.0]) == [3.0; 6.0;;]
+    @test call("jl.excel_test_wavg", 1.0, [2.0, 4.0]) == 3.0
+    @test_throws MethodError call("jl.excel_test_wavg", 1.0, [1.0 3.0])
+    @test_throws MethodError call("jl.excel_test_wavg", 1.0, 5.0)
 
     # broadcast= names the arguments that broadcast; by default (false), none do.
     @test call("jl.excel_test_list", [1 2], [3 4]) == [([1 2], 3) ([1 2], 4)]
@@ -1129,8 +1131,8 @@ end
     @test vec(srv("jl.excel_test_scale", [1.0; 2.0;;], 10.0)) == [10.0, 20.0]
     @test C.last_question == "excel_test_scale.(args_from_xl...)"
     @test C.args_from_xl[2] isa Ref && vec(C.answer_again()) == [10.0, 20.0]
-    @test srv("jl.excel_test_wavg", 1.0, [2.0; 4.0;;]) == 3.0
-    @test C.args_from_xl[2] == [2.0, 4.0] && C.answer_again() == 3.0         # the vector w receives
+    @test srv("jl.excel_test_wavg", 1.0, [2.0, 4.0]) == 3.0                   # w a column
+    @test C.args_from_xl[2] == [2.0, 4.0] && C.answer_again() == 3.0
     @test occursin("x is 3x1 and factor is 2x1", srv("jl.excel_test_scale", [1.0; 2; 3;;], [1.0; 2;;]))
     @test C.last_question == "excel_test_scale.(args_from_xl...)"
     @test occursin("returns an array for each element", srv("jl.excel_test_pair", [1.0 2.0]))
@@ -1142,10 +1144,10 @@ end
     jleval("excel_test_g(a) = a")
     jleval("@excel excel_test_g(a, b) = a + b")
     @test C._exposed["jl.excel_test_g"].nrequired == 2                  # b isn't optional
-    jleval("excel_test_h(x::Int) = 1")
+    jleval("excel_test_h(n::Int) = 1")
     jleval("@excel excel_test_h(x::AbstractVector) = sum(x)")
-    @test C._exposed["jl.excel_test_h"].asvector == [true]              # the method just defined
-    @test call("jl.excel_test_h", [1.0 2.0 3.0]) == 6.0
+    @test C._exposed["jl.excel_test_h"].argnames == ["x"]               # the method just defined
+    @test call("jl.excel_test_h", [1.0, 2.0, 3.0]) == 6.0
     jleval("@excel excel_test_d(a, b=2, c=length(a)) = a")
     @test C._exposed["jl.excel_test_d"].nrequired == 1
     jleval("@excel excel_test_d(a, b=2, c=length(a)) = a")              # defined again, as re-including does

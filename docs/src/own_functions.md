@@ -43,7 +43,7 @@ See also [`@excel`](@ref) and [`expose_to_excel`](@ref) in the [Julia API](api.m
 =JuliaEval("using LinearAlgebra; expose_to_excel(pinv; nargs=1)")
 ```
 
-and then `=jl.pinv(A1:B2)` returns the pseudo-inverse of a matrix, even of a singular one, for which `MINVERSE` gives `#NUM!`. To have functions available whenever Julia starts, put the calls, with the `using` lines they need, in a file you include. Pass the function itself, `expose_to_excel(pinv)`, rather than its name as a string, `expose_to_excel("pinv")`, which in a formula needs doubled quotes.
+and then `=jl.pinv(A1:B2)` returns the pseudo-inverse of a matrix, even of a singular one, for which `MINVERSE` gives `#NUM!`. To have functions available whenever Julia starts, put the calls, with the `using` lines they need, in a file you include.
 
 Some examples, each to be run in Julia, with `using LinearAlgebra` for `cond` and `eigvals`, and `using Statistics` (with the Statistics package installed) for `quantile`:
 
@@ -56,7 +56,7 @@ Some examples, each to be run in Julia, with `using LinearAlgebra` for `cond` an
 |`expose_to_excel(evalpoly; broadcast=:z)`|`=jl.evalpoly(A1:A20, B1:B3)` evaluates the polynomial with coefficients B1:B3 at each value in A1:A20, giving a column of 20 results.|
 |`expose_to_excel(hypot; name="HYPOT")`|`=HYPOT(3, 4)` returns 5, under a name of your choosing.|
 
-Functions that take only whole numbers, such as `binomial` or `Dates.monthname`, fail with a `MethodError`, as the numbers in cells arrive in Julia as floating-point numbers (`Float64`). For those, write a small function of your own with `@excel` that converts them, as in `@excel binom(n, k) = binomial(Int(n), Int(k))`.
+Functions that take only whole numbers, such as `binomial` or `Dates.monthname`, fail with a `MethodError` when exposed, as numbers from cells arrive in Julia as `Float64`. See [Numbers from a worksheet arrive as `Float64`](@ref numbers-from-a-worksheet-arrive-as-float64) for ways round that.
 
 ## Points to note
 

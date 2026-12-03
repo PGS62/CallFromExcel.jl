@@ -78,7 +78,7 @@ Excel stores every number on a worksheet as a double-precision float, so numbers
 
 This matters when calling a Julia function that requires an integer, whether as a positional argument (e.g. `rand(3)`) or a named one (e.g. `round(x; digits=2)`, `split(s, ","; limit=2)`). Passing `Float64` gives a `MethodError` or `TypeError`. There are three workarounds:
  * Write the whole call in `JuliaEval`, e.g. `=JuliaEval("rand(3)")`, if the integer is a constant.
- * Write a small Julia function that converts, e.g. `myrand(n) = rand(Int(n))`, loaded with `JuliaInclude`, and call that instead.
+ * Write a small Julia function that converts, with [`@excel`](own_functions.md) so that it's a worksheet function, e.g. `@excel binom(n, k) = binomial(Int(n), Int(k))`, loaded with `JuliaInclude`, then `=jl.binom(5, 2)`.
  * Pass the integer as a [handle](handles.md). `JuliaEval("3", TRUE)` evaluates `3` in Julia and returns a handle to the resulting `Int64`, which Julia receives as the integer itself, not as a worksheet number. So `=JuliaCall("rand", JuliaEval("3", TRUE))` calls `rand(3)`, and `=JuliaCallNamedArgs("round", A1, ";", "digits", JuliaEval("2", TRUE))` calls `round(A1; digits=2)`. Unlike the first workaround, the integer can come from a cell: `JuliaEval(B1, TRUE)` evaluates B1's number as Julia code.
 
 From VBA, numbers keep their VBA type: `Integer` arrives as `Int16`, `Long` as `Int32`, `LongLong` as `Int64`, `Single` as `Float32` and `Double` as `Float64`. So pass a `LongLong` (e.g. `2^` or `CLngLng(n)`) where Julia needs an `Int64`. Note that a literal such as `2` in VBA code is an `Integer`, which arrives as `Int16` - some Julia functions, such as `split`, require an `Int64` and won't accept that either.

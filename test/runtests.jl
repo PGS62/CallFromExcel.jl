@@ -760,13 +760,13 @@ CallFromExcel.handle_label(x::HandleTestLabelled) = x.label
 
 @testset "Object handles in Julia" begin
     C = CallFromExcel
-    # Mirrors the add-in's HandlePattern.cs; the key is "<id>@<session>".
-    pattern = r"^jl:[^#@\s\p{Z}\p{Cc}\p{Cf}]*#([0-9]+@[A-Za-z0-9]+)$"
+    # Mirrors the add-in's HandlePattern.cs, so Julia's handles must have its 4-character session
+    # tag; the key is "<id>@<session>".
+    pattern = r"^jl:[^#@\s\p{Z}\p{Cc}\p{Cf}]*#([0-9]+@[A-Za-z0-9]{4})$"
     key(h) = String(match(pattern, h)[1])
 
     h = C.handle_eval("[1.0 2.0; 3.0 4.0]")
     @test startswith(h, "jl:Array#") && occursin(pattern, h)
-    @test occursin(r"@[A-Za-z0-9]{4}$", h)                   # the session tag: 4 letters or digits
     @test C.decode_from_xl("O" * key(h)) == [1.0 2.0; 3.0 4.0]
     @test startswith(C.handle_eval("Dict(\"a\" => 1)"), "jl:Dict#")
 

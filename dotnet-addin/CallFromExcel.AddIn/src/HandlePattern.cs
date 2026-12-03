@@ -12,8 +12,8 @@ namespace CallFromExcel.AddIn
     // A handle is "jl:<label>#<id>@<session>" (see src/handles.jl). The label is the type's
     // name, or whatever a method of CallFromExcel.handle_label returns, with "#", "@",
     // whitespace, control and format characters replaced by "_" (_clean_label), so it may
-    // contain any other characters, including non-ASCII ones. The session is random letters
-    // and digits (4 of them). Any string of exactly that form is sent to Julia as a handle,
+    // contain any other characters, including non-ASCII ones. The session is 4 random letters
+    // and digits (_session_tag). Any string of exactly that form is sent to Julia as a handle,
     // and Julia, which knows which objects are alive, looks it up or raises "not found". A
     // look-alike string would have to name a live session tag to pick up an object, so the
     // realistic outcome of one is that error, not a wrong answer.
@@ -25,7 +25,7 @@ namespace CallFromExcel.AddIn
             // here must be one _clean_label replaces, or Julia could make a handle this doesn't
             // recognise. (.NET's \s is Unicode whitespace, including \p{Z}; Julia's _clean_label
             // replaces both.)
-            new Regex(@"^jl:[^#@\s\p{Cc}\p{Cf}]*#([0-9]+@[A-Za-z0-9]+)\z", RegexOptions.CultureInvariant);
+            new Regex(@"^jl:[^#@\s\p{Cc}\p{Cf}]*#([0-9]+@[A-Za-z0-9]{4})\z", RegexOptions.CultureInvariant);
 
         // The key "<id>@<session>" of a handle, or false if text isn't one.
         public static bool TryGetKey(string text, out string key)

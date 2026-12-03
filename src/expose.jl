@@ -250,6 +250,10 @@ before `@excel`, as before the function.
     birthday(people, days=365)
 
 The probability that, in a group of people, at least two share a birthday.
+
+# Arguments
+- `people`: the number of people in the group.
+- `days`: the number of days in the year.
 \"\"\"
 @excel broadcast=true function birthday(people, days=365)
     1 - prod((days - k) / days for k in 0:people-1)

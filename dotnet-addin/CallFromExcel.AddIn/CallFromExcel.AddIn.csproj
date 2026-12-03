@@ -25,11 +25,31 @@
     <PackageReference Include="ExcelDna.IntelliSense" Version="1.9.0" />
   </ItemGroup>
 
-  <ItemGroup>
-    <!-- The worksheet functions' documentation, whose descriptions IntelliSense shows in full
-         (IntelliSenseFile.cs). Part of the source hash (Update-Dist.ps1). -->
-    <EmbeddedResource Include="..\..\docs\src\functions.md" LogicalName="functions.md" />
-  </ItemGroup>
+  <!-- The worksheet functions' documentation, whose descriptions IntelliSense shows in full
+       (IntelliSenseFile.cs). Part of the source hash (Update-Dist.ps1). Embedded as a copy
+       with CR bytes removed: the file's line endings depend on the checkout (and on whatever
+       editor last saved it), and would otherwise change the DLL's bytes, so dist\ would not
+       be reproducible (Runtests.yml's reproducible-addin job). -->
+  <UsingTask TaskName="CopyWithoutCR" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Source ParameterType="System.String" Required="true" />
+      <Destination ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        byte[] bytes = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Where(System.IO.File.ReadAllBytes(Source), b => b != 13));
+        if (!System.IO.File.Exists(Destination) || !System.Linq.Enumerable.SequenceEqual(System.IO.File.ReadAllBytes(Destination), bytes))
+            System.IO.File.WriteAllBytes(Destination, bytes);
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <Target Name="EmbedFunctionsMd" BeforeTargets="BeforeBuild">
+    <CopyWithoutCR Source="$(MSBuildProjectDirectory)\..\..\docs\src\functions.md" Destination="$(MSBuildProjectDirectory)\$(IntermediateOutputPath)functions.md" />
+    <ItemGroup>
+      <EmbeddedResource Include="$(IntermediateOutputPath)functions.md" LogicalName="functions.md" />
+    </ItemGroup>
+  </Target>
 
   <ItemGroup>
     <!-- For the ribbon's message boxes (Ribbon.cs). Part of .NET Framework, so nothing to ship. -->

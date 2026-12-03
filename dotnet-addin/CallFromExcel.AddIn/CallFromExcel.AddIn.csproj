@@ -45,6 +45,7 @@
   </UsingTask>
 
   <Target Name="EmbedFunctionsMd" BeforeTargets="BeforeBuild">
+    <MakeDir Directories="$(MSBuildProjectDirectory)\$(IntermediateOutputPath)" />
     <CopyWithoutCR Source="$(MSBuildProjectDirectory)\..\..\docs\src\functions.md" Destination="$(MSBuildProjectDirectory)\$(IntermediateOutputPath)functions.md" />
     <ItemGroup>
       <EmbeddedResource Include="$(IntermediateOutputPath)functions.md" LogicalName="functions.md" />

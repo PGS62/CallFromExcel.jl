@@ -2,7 +2,7 @@
 
 CallFromExcel is the successor to [JuliaExcel](https://github.com/PGS62/JuliaExcel.jl), and its version numbers start again at 0.1.0. The entries from JuliaExcel 2.4.1 down are JuliaExcel's, kept for the record of how it evolved, including its performance.
 
-## [Unreleased]
+## [0.2.0] - 2026-12-04
 
 ### Breaking: failures raise errors in VBA
 
@@ -32,9 +32,11 @@ A Julia function can now be a worksheet function of its own, `=jl.birthday(A1)` 
 
 The tooltips shown as you type the add-in's own functions now give the full descriptions from the documentation, not ones cut short to Excel's 255-character limit.
 
+## [0.1.8] - 2026-11-26
+
 ### Fixes
 
-- `JuliaInclude` now loads files into `Main`, as `include` at the REPL does, rather than into the `CallFromExcel` module, so the functions they define can be called by name from `JuliaCall` and `JuliaEval`.
+- `JuliaInclude` (worksheet, VBA and the ribbon's Include button) loaded the file into the `CallFromExcel` module instead of `Main`, so the functions it defined couldn't be called by name from `JuliaCall` or `JuliaEval`. It now loads into `Main`, as `include` at the REPL does. Present since 0.1.5.
 
 ## [0.1.7] - 2026-11-17
 

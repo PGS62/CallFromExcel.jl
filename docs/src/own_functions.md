@@ -85,7 +85,16 @@ Ranges broadcast together must have the same number of rows, or one of them a si
 `birthday` above is marked `broadcast=true`, so `=jl.birthday(A1:A60)` returns a column of 60 probabilities, and with 365 and 366 in B1:C1, `=jl.birthday(A1:A60, B1:C1)` - a column against a row - a 60 by 2 table. Without `broadcast=true`, `birthday` would receive A1:A60 as a vector, and fail.
 
 ### Returning a handle
-For a function whose result belongs in Julia rather than on the sheet - a fitted model, a large matrix, a dictionary - use `handle=true`, and the worksheet function returns a [handle](handles.md) to it, as `JuliaCallHandle` does. For example, with `@excel handle=true squarearray(n) = reshape(1:Int(n)^2, Int(n), Int(n))`, `=jl.squarearray(1000)` in A1 returns a handle such as `jl:ReshapedArray#1@k3x9`, and `=JuliaCall("sum", A1)` sums the million elements without them ever reaching the sheet. Handles' rules apply: the same arguments give the same object, built once, and it's freed when no formula uses it. With broadcasting, the handle is to the whole broadcast result. Excel's description of the function ends "Returns a handle.", and `=JuliaCall("identity", jl.squarearray(3))` gets the result itself.
+For a function whose result belongs in Julia rather than on the sheet - a fitted model, a large matrix, a dictionary - use `handle=true`, and the worksheet function returns a [handle](handles.md) to it, as `JuliaCallHandle` does. Handles' rules apply: the same arguments give the same object, built once, and it's freed when no formula uses it. With broadcasting, the handle is to the whole broadcast result. Excel's description of the function ends "Returns a handle."
+
+#### Example
+With
+
+```julia
+@excel handle=true squarearray(n) = reshape(1:Int(n)^2, Int(n), Int(n))
+```
+
+`=jl.squarearray(1000)` in A1 returns a handle such as `jl:ReshapedArray#1@k3x9`, and `=JuliaCall("sum", A1)` sums the million elements without them ever reaching the sheet. To see the result itself, pass the handle to `identity`: `=JuliaCall("identity", jl.squarearray(3))` returns the 3 by 3 matrix.
 
 ### Volatile functions
 Excel recalculates a cell when its inputs change, so a function that reads something Excel can't see - a Julia global set by `JuliaSetVar` or `JuliaEval`, a file, a database, the clock, random numbers - can show an out-of-date result, and a function with no arguments is recalculated only by Ctrl+Alt+F9. With `volatile=true`, as in `@excel volatile=true latest_price(ticker) = ...`, Excel recalculates it at every calculation, as it does `NOW` and `RAND`. Use it sparingly: every calculation (every edit, in automatic calculation) calls Julia for each cell using the function, and recalculates the cells that depend on them. `volatile=true` can't be combined with `handle=true`, as a handle keeps its object while the arguments are unchanged.

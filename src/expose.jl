@@ -79,8 +79,8 @@ function written for single values works on ranges, with one call from Excel. Ot
 arguments are passed whole to every call. Which arguments broadcast:
 
 - `broadcast=false` (the default): none.
-- `broadcast=true`: all, except any declared as arrays (`c::AbstractVector`), which are
-  passed whole.
+- `broadcast=true`: all, except any declared with an array type, such as `c::AbstractVector`
+  or `m::Matrix{Float64}`, which are passed whole.
 - `broadcast=(:a, :b)`, or `broadcast=:a` for one: those named.
 
 Ranges broadcast together must have the same number of rows, or one of them a single row
@@ -359,7 +359,7 @@ function _exposed_args(excel_name::String, e, args)
 end
 
 function _check_broadcast_result(excel_name::String, result)
-    any(r -> r isa AbstractArray, result) && throw(ArgumentError("$excel_name returns an array for each element of a broadcast range, which can't be shown in one range. Pass that range whole instead: leave its argument out of `broadcast`, or declare it as an array (::AbstractVector)."))
+    any(r -> r isa AbstractArray, result) && throw(ArgumentError("$excel_name returns an array for each element of a broadcast range, which can't be shown in one range. Pass that range whole instead: leave its argument out of `broadcast`, or declare it with an array type (::AbstractArray, for example)."))
     result
 end
 

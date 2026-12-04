@@ -6,42 +6,35 @@ CallFromExcel is the successor to [JuliaExcel](https://github.com/PGS62/JuliaExc
 
 ### Breaking: failures raise errors in VBA
 
-Functions called from VBA (`jl.JuliaCallVBA`, `jl.JuliaEvalVBA`, `jl.JuliaCall`, `jl.JuliaEval`, `jl.JuliaSetVar`, `jl.JuliaInclude`, `jl.JuliaLaunch` and the rest) now raise an error when they fail, rather than returning a string starting with `#`. `Err.Number` says whether the Julia code threw an exception (`vbObjectError + 1001`), Julia isn't running (`vbObjectError + 1002`) or something else went wrong (`vbObjectError + 1003`), and `Err.Description` gives the message. A string result that merely looks like an error is no longer mistaken for one. Code that tested results, such as `If Left(Result, 1) = "#" Then`, should use `On Error` instead. Worksheet formulas are unchanged. See [Calling from VBA](https://pgs62.github.io/CallFromExcel.jl/stable/vba/#Errors) in the documentation.
+Functions called from VBA (`jl.JuliaCall`, `jl.JuliaEval`, `jl.JuliaLaunch` and the rest) now raise an error when they fail, rather than returning a string starting with `#`, so a string result that merely looks like an error is no longer mistaken for one. Code that tested results, such as `If Left(Result, 1) = "#" Then`, should use `On Error` instead, where `Err.Number` says what kind of failure it was. Worksheet formulas are unchanged. See [Errors](https://pgs62.github.io/CallFromExcel.jl/stable/vba/#vba-errors).
 
 ### Object handles
 
-Large or structured Julia objects - a big matrix, a fitted model, a DataFrame - can now stay in Julia, with Excel holding a short string naming each one, a _handle_ such as `jl:Array#17@k3x9`. See [Object handles](https://pgs62.github.io/CallFromExcel.jl/stable/handles/) in the documentation.
+Large or structured Julia objects - a big matrix, a fitted model, a DataFrame - can now stay in Julia, with Excel holding a short string naming each one, a _handle_ such as `jl:Array#17@k3x9`, which can be passed to `JuliaCall` and the other functions in place of the object. See [Object handles](https://pgs62.github.io/CallFromExcel.jl/stable/handles/).
 
-- `JuliaCallHandle` calls a Julia function and returns a handle to the result. Named arguments follow `";"`, as in `JuliaCallNamedArgs`, and a trailing `.` on the function name broadcasts, as for `JuliaCall`. `JuliaEval` has a new optional argument, `ReturnHandle`, which does the same for an expression.
-- A handle can be passed to `JuliaCall` and the other functions in place of its object, alone or in a range or array, and Julia receives the object itself.
-- Handles use Excel's RTD (real-time data) mechanism, so an object lives while a formula that creates it exists, and is freed when that formula is edited or deleted, or its inputs change. The same function with the same arguments gives the same object, built once, however many cells use it and however often they recalculate.
-- When `JuliaLaunch` (from a worksheet or VBA), or the ribbon's Launch Julia button, finds a new Julia session, every handle's object is rebuilt in it.
-- Your own worksheet functions can return handles: `@excel handle=true fit_model(x, y) = ...` makes `=jl.fit_model(A1:A100, B1:B100)` return a handle to the model, as `JuliaCallHandle` would (`expose_to_excel` takes the same option).
-- A handle formula whose arguments change at every recalculation, such as `=JuliaCallHandle("sum", RANDARRAY(1000))`, gives an error saying so, rather than making Excel recalculate it, and create a new object, over and over in automatic calculation.
-- From VBA, handles from cells can be passed to `jl.JuliaCall` etc., and `jl.JuliaCallHandle` and `jl.JuliaEvalHandle` create handles that last until `jl.JuliaHandleRelease` or `jl.JuliaHandleReleaseAll` frees them. These methods are at the end of the COM interface, so VBA code compiled against the earlier type library is unaffected.
-- `JuliaHandleInfo("count")` shows how many handles are live, and `JuliaHandleInfo("events")` recent activity, and `JuliaHandleInfo("objects")` lists the objects Julia holds, with each one's handle and size in bytes.
-- The ribbon's Rebuild Objects button rebuilds every handle's object, for example after changing the Julia code that builds them, and recalculates the cells that use them. Its arrow offers Rebuild Objects and Recalculate All, which also recalculates every formula, as Ctrl+Alt+F9 does.
-- 2,000 cells each creating a handle calculate in under a second (0.5 to 0.9 seconds in tests), and 2,000 `JuliaCall`s using them in about 0.3 seconds.
-- Any string of the form `jl:<label>#<id>@<session>` passed to a function is now taken to be a handle, so a string that merely looks like one gives a "not found" error rather than reaching Julia.
+- New worksheet functions [`JuliaCallHandle`](https://pgs62.github.io/CallFromExcel.jl/stable/functions/#juliacallhandle) and [`JuliaHandleInfo`](https://pgs62.github.io/CallFromExcel.jl/stable/functions/#juliahandleinfo), and a new `ReturnHandle` argument for [`JuliaEval`](https://pgs62.github.io/CallFromExcel.jl/stable/functions/#juliaeval).
+- An object lives while a formula that creates it exists, and the same function with the same arguments gives the same object, built once ([Lifetime](https://pgs62.github.io/CallFromExcel.jl/stable/handles/#Lifetime)). When Julia restarts, the objects are rebuilt in the new session ([When Julia restarts](https://pgs62.github.io/CallFromExcel.jl/stable/handles/#When-Julia-restarts)), and the ribbon's new [Rebuild Objects](https://pgs62.github.io/CallFromExcel.jl/stable/ribbon/) button rebuilds them on demand, for example after you change the code that builds them.
+- A handle formula whose arguments change at every recalculation gives an error, rather than recalculating for ever ([Volatile arguments](https://pgs62.github.io/CallFromExcel.jl/stable/handles/#Volatile-arguments)).
+- From VBA: `jl.JuliaCallHandle`, `jl.JuliaEvalHandle`, `jl.JuliaHandleRelease` and `jl.JuliaHandleReleaseAll` ([From VBA](https://pgs62.github.io/CallFromExcel.jl/stable/handles/#From-VBA)). They are at the end of the COM interface, so VBA code compiled against the earlier type library is unaffected.
+- 2,000 cells each creating a handle calculate in under a second.
 
 ### Your own worksheet functions
 
-A Julia function can now be a worksheet function of its own, `=jl.birthday(A1)` rather than `=JuliaCall("birthday", A1)`. See [Your own worksheet functions](https://pgs62.github.io/CallFromExcel.jl/stable/own_functions/) in the documentation.
+A Julia function can now be a worksheet function of its own, `=jl.birthday(A1)` rather than `=JuliaCall("birthday", A1)`. Mark it with `@excel`, or make an existing function, from Julia itself or a package, available with `expose_to_excel`. Its help in Excel comes from its docstring. See [Your own worksheet functions](https://pgs62.github.io/CallFromExcel.jl/stable/own_functions/), which also covers:
 
-- Mark a function with `@excel`, or make an existing one available with `expose_to_excel`. Its Excel name is `jl.` followed by its Julia name unless you choose another, and its description and arguments' descriptions, shown by the Insert Function dialog and the tooltips as you type, come from its docstring. The tooltips show them in full, however long, with their paragraphs and lists; only the Insert Function dialog is held to Excel's limit of 255 characters.
-- Arguments with default values are optional in Excel. Leaving out a required argument is an error naming it.
-- For a function with several methods, `expose_to_excel` shows the one with the most arguments, making optional any trailing arguments that a shorter method with the same first arguments leaves out (so `=jl.cond(A1:B2)` and `=jl.cond(A1:B2, 1)` both work). `nargs=n` picks the method with `n` arguments instead, and `method=which(...)` a given method.
-- Ranges are passed whole by default. With `broadcast=true`, or `broadcast=(:x, :y)` for some arguments, a function written for single values is broadcast over ranges in one call, and its results spill.
-- With `volatile=true`, Excel recalculates the function at every calculation, as it does `NOW` and `RAND`: for functions that read state Excel can't see, such as Julia globals, files or the clock.
-- The add-in registers exposed functions after `JuliaLaunch`, `JuliaInclude` and `JuliaEval`, whether called from a worksheet or VBA (where registration happens when the macro ends). A new ribbon button, Register Functions, does it for functions exposed from the Julia REPL, and VBA can run `Application.Run "JuliaRegisterFunctions"`.
+- [optional arguments](https://pgs62.github.io/CallFromExcel.jl/stable/own_functions/#Optional-arguments) and [choosing a method](https://pgs62.github.io/CallFromExcel.jl/stable/own_functions/#Which-method) (`nargs`, `method`);
+- [broadcasting](https://pgs62.github.io/CallFromExcel.jl/stable/own_functions/#Broadcasting) a function written for single values over ranges (`broadcast`);
+- [returning a handle](https://pgs62.github.io/CallFromExcel.jl/stable/own_functions/#Returning-a-handle) (`handle`);
+- [volatile functions](https://pgs62.github.io/CallFromExcel.jl/stable/own_functions/#Volatile-functions) (`volatile`);
+- [when functions are registered](https://pgs62.github.io/CallFromExcel.jl/stable/own_functions/#When-functions-are-registered), including the ribbon's new Register Functions button.
 
 ### Fuller help as you type
 
-- The tooltips shown as you type the add-in's own functions (`JuliaLaunch`, `JuliaCall` and the rest) now give the full descriptions from the documentation, rather than versions cut short to fit Excel's limit of 255 characters, which still applies to the Insert Function dialog.
+The tooltips shown as you type the add-in's own functions now give the full descriptions from the documentation, not ones cut short to Excel's 255-character limit.
 
 ### Fixes
 
-- `JuliaInclude` (worksheet, VBA and the ribbon's Include button) loaded the file into the `CallFromExcel` module instead of `Main`, so the functions it defined couldn't be called by name from `JuliaCall` or `JuliaEval`. It now loads into `Main`, as `include` at the REPL does.
+- `JuliaInclude` now loads files into `Main`, as `include` at the REPL does, rather than into the `CallFromExcel` module, so the functions they define can be called by name from `JuliaCall` and `JuliaEval`.
 
 ## [0.1.7] - 2026-11-17
 

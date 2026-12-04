@@ -8,4 +8,4 @@ using System.Runtime.InteropServices;
 // CallFromExcel's version, shown in the About box and checked against the Julia package's
 // version (JuliaPort.CheckVersion). Must equal the version in
 // Project.toml - test/runtests.jl checks this, so update both together at each release.
-[assembly: AssemblyInformationalVersion("0.2.0-DEV")]
+[assembly: AssemblyInformationalVersion("0.2.0")]

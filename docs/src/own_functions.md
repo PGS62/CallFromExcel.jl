@@ -23,7 +23,7 @@ The docstring does double duty: as well as documenting the function in Julia, it
 
 Include the file - with [`JuliaInclude`](@ref juliainclude), or the ribbon's Include button - and `=jl.birthday(23)` works in any cell of any open workbook, returning 0.507: in a group of just 23 people, it's more likely than not that two share a birthday. `broadcast=true` makes it work on ranges too: with the numbers 1 to 60 in A1:A60, `=jl.birthday(A1:A60)` returns a column of 60 probabilities, ready to chart. Typing `=jl.` lists all such functions. Functions you didn't write, from Julia itself or a package, can be worksheet functions too: see [Exposing existing functions](#Exposing-existing-functions).
 
-`@excel` and `expose_to_excel` take the same options (and `expose_to_excel` two more, `nargs` and `method`, to choose a method - see [Which method](#Which-method)):
+`@excel` and `expose_to_excel` take these options, except the last two, which only `expose_to_excel` takes:
 
 |Option|Description|
 |:-----|:----------|
@@ -32,6 +32,8 @@ Include the file - with [`JuliaInclude`](@ref juliainclude), or the ribbon's Inc
 |`broadcast`|Which arguments, given a range, are broadcast over - see below. Default `false`, none.|
 |`handle`|`true` to return a [handle](handles.md) to the result, which stays in Julia, rather than the result itself - see below. Default `false`.|
 |`volatile`|`true` to recalculate at every calculation, as Excel's `NOW` and `RAND` do - see below. Default `false`.|
+|`method`|`expose_to_excel` only. For a function with several methods, the one whose arguments and help Excel shows; `@excel` uses the method it's attached to. Best given as the method that values from Excel reach, as in `method=which(quantile, (Vector{Float64}, Float64))` - see [Which method](#Which-method). Default: a guess, reported in the REPL.|
+|`nargs`|`expose_to_excel` only. A shorter way to choose a method: the one with this many arguments, as in `nargs=1`. Can't be combined with `method`.|
 
 See also [`@excel`](@ref) and [`expose_to_excel`](@ref) in the [Julia API](api.md).
 

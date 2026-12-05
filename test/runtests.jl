@@ -958,6 +958,33 @@ end
     @test e.argnames == ["A"] && e.nrequired == 1 && e.description == "A matrix."
     C.expose_to_excel(Main.expose_pick_s; nargs=1)                      # no method contains another
     @test C._exposed["jl.expose_pick_s"].argnames == ["A"]
+    # A method a worksheet can't call (none of its values is a BitArray, or a shape) comes
+    # last, even if first or most general - as for bitstring(B::BitArray) and bitstring(x).
+    include_string(Main, """
+        expose_pick_b(B::BitArray) = 1
+        expose_pick_b(x) = 2
+        abstract type ExposeShape end
+        struct ExposeSquare <: ExposeShape end
+        struct ExposeCircle <: ExposeShape end
+        expose_pick_g(s::ExposeShape) = 1
+        expose_pick_g(s::ExposeSquare) = 2
+        expose_pick_g(s::ExposeCircle) = 3
+        expose_pick_g(A::AbstractMatrix) = 4
+        expose_pick_r(B::BitArray, b, c) = 1
+        expose_pick_r(x, y) = 2
+        """)
+    @test_logs (:info, r"^jl.expose_pick_b follows expose_pick_b\(x\) @ Main .*chosen from 2 methods") C.expose_to_excel("expose_pick_b"; broadcast=true)
+    e = C._exposed["jl.expose_pick_b"]
+    @test e.argnames == ["x"] && e.bcast == [true]
+    @test C._call_exposed("jl.expose_pick_b", [1.0, 2.0]) == [2, 2]
+    C.expose_to_excel("expose_pick_g"; nargs=1)
+    @test C._exposed["jl.expose_pick_g"].argnames == ["A"]
+    C.expose_to_excel("expose_pick_r")                                  # the most arguments it can call
+    @test C._exposed["jl.expose_pick_r"].argnames == ["x", "y"]
+    # Which method is followed is said only when there was a choice: not for defaults alone,
+    # nor when `method` names it.
+    @test_logs C.expose_to_excel("expose_doc_swap")
+    @test_logs C.expose_to_excel("expose_pick_b"; method=which(Main.expose_pick_b, (Float64,)))
     # method: that method itself.
     C.expose_to_excel("expose_pick_n"; method=which(Main.expose_pick_n, (Int,)))
     e = C._exposed["jl.expose_pick_n"]

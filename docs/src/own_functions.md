@@ -50,10 +50,11 @@ Some examples, each to be run in Julia, with `using LinearAlgebra` for `cond` an
 |Julia|In Excel|
 |:----|:-------|
 |`expose_to_excel(bitstring)`|`=jl.bitstring(0.1)` shows the 64 bits Excel stores for 0.1, which isn't exactly 0.1.|
+|`expose_to_excel(bitstring; broadcast=true)`|`=jl.bitstring(A1:A10)` does the same for each number in A1:A10.|
 |`expose_to_excel(cond)`|`=jl.cond(A1:B2)` gives the condition number of a matrix and `=jl.cond(A1:B2, 1)` its condition number in the 1-norm, as `cond`'s second argument is optional.|
-|`expose_to_excel(eigvals; nargs=1)`|`=jl.eigvals(A1:C3)` gives the eigenvalues of a matrix. `nargs=1` picks the method with one argument, rather than `eigvals(A, vl, vu)`, which is for symmetric matrices only.|
-|`expose_to_excel(quantile; method=which(quantile, (AbstractVector, Real)))`|`=jl.quantile(A1:A100, 0.95)` gives the 95th percentile of the data. `method` picks the method taking data and a probability, rather than `quantile(f, v, p)`.|
-|`expose_to_excel(evalpoly; broadcast=:z)`|`=jl.evalpoly(A1:A20, B1:B3)` evaluates the polynomial with coefficients B1:B3 at each value in A1:A20, giving a column of 20 results.|
+|`expose_to_excel(eigvals; nargs=1)`|`=jl.eigvals(A1:C3)` gives the eigenvalues of a matrix. `nargs=1` picks the method with one argument, rather than `eigvals(A, B)`, the generalized eigenvalues of two matrices.|
+|`expose_to_excel(quantile; method=which(quantile, (Vector{Float64}, Float64)))`|`=jl.quantile(A1:A100, 0.95)` gives the 95th percentile of the data. `method` picks the method that a column of numbers and a number reach, rather than `quantile(f, v, p)`.|
+|`expose_to_excel(evalpoly; broadcast=true)`|`=jl.evalpoly(A1:A20, B1:B3)` evaluates the polynomial with coefficients B1:B3 at each value in A1:A20, giving a column of 20 results. The coefficients aren't broadcast, being declared `p::AbstractVector`.|
 |`expose_to_excel(hypot; name="HYPOT")`|`=HYPOT(3, 4)` returns 5, under a name of your choosing.|
 
 Functions that take only whole numbers, such as `binomial` or `Dates.monthname`, fail with a `MethodError` when exposed, as numbers from cells arrive in Julia as `Float64`. See [Numbers from a worksheet arrive as `Float64`](@ref numbers-from-a-worksheet-arrive-as-float64) for ways round that.
@@ -64,10 +65,29 @@ Functions that take only whole numbers, such as `binomial` or `Dates.monthname`,
 Arguments with default values (`days=365`) are optional: leave them out at the end of a call, as in `=jl.birthday(23)`, and Julia uses the defaults; give them to override the defaults, as in `=jl.birthday(23, 366)`. Leaving out a required argument (`=jl.birthday()`), or one before an argument that is given (`=jl.birthday(, 366)`), is an error naming it. Keyword arguments aren't available as worksheet arguments; use [`JuliaCallNamedArgs`](@ref juliacallnamedargs) for those.
 
 ### Which method
-Which method runs is up to Julia's dispatch, from the arguments the formula gives. But Excel shows one method's arguments and description, and needs to know which arguments can be left out. `@excel` follows the method it's attached to. `expose_to_excel` follows the method with the most arguments, not counting methods with a variable number of arguments (`f(x...)`), unless told otherwise:
+Which method runs is up to Julia's dispatch, from the arguments the formula gives. But Excel shows one method's arguments and description, needs to know which arguments can be left out, and `broadcast=true` goes by one method's declared argument types. `@excel` follows the method it's attached to. For a function with several methods, `expose_to_excel` makes an informed guess - preferring methods that can take what a worksheet passes, then the most general - and says in the REPL which it chose:
 
-- `nargs=n` picks the method with `n` arguments, counting those with default values, and the most general if there are several, as in `expose_to_excel(eigvals; nargs=1)`.
-- `method=m` picks the method `m` itself, as Julia's `which` returns it, as in `expose_to_excel(quantile; method=which(quantile, (AbstractVector, Real)))`.
+```
+[ Info: jl.bitstring follows bitstring(x::T) where T @ Base intfuncs.jl:1095, chosen from 2 methods of bitstring. ...
+```
+
+The guess is usually right; the tooltip's argument names show when it isn't. To choose:
+
+- `method=m` follows the method `m`. The surest way is to ask Julia's `which` for the method that the values from Excel will reach, giving the types they arrive as:
+
+  |In Excel|Arrives in Julia as|
+  |:-------|:------------------|
+  |a number|`Float64`|
+  |text|`String`|
+  |`TRUE` or `FALSE`|`Bool`|
+  |a column|a `Vector`, such as `Vector{Float64}`|
+  |a row or a block|a `Matrix`, such as `Matrix{Float64}`|
+  |a range of mixed values|a `Vector{Any}` or `Matrix{Any}`|
+
+  as in `expose_to_excel(quantile; method=which(quantile, (Vector{Float64}, Float64)))`, for `=jl.quantile(A1:A100, 0.95)`. See [Marshalling](marshalling.md) for the details.
+- `nargs=n` follows the method with `n` arguments, counting those with default values, and the best by the same guess if there are several, as in `expose_to_excel(eigvals; nargs=1)`.
+
+`method` is the safer choice in a file included whenever Julia starts: a package update that adds methods could change the guess, and with it the argument names, the help and what `broadcast=true` broadcasts.
 
 See [Exposing existing functions](#Exposing-existing-functions) for what these give. With `expose_to_excel`, an argument is optional if a method without it takes the same first arguments, going by their names: those with default values, as with `@excel`, and those of other methods, as in `cond(x)` alongside `cond(x, p)`, so that `=jl.cond(A1:B2)` and `=jl.cond(A1:B2, 1)` both work.
 

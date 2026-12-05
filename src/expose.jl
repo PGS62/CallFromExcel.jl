@@ -41,15 +41,24 @@ exposed from the REPL). [`@excel`](@ref) does the same for the method it's attac
 # Which method
 
 Whichever method is called is chosen by Julia's dispatch, from the arguments Excel passes;
-but Excel shows one method's arguments, names and description, and needs to know which
-arguments may be left out. By default that's the method with the most positional arguments
-(not counting varargs methods). For another:
+but Excel shows one method's arguments, names and description, needs to know which
+arguments may be left out, and `broadcast=true` goes by its declared argument types. When a
+function has several methods, `expose_to_excel` makes an informed guess - preferring
+methods that can take what a worksheet passes, then the most general - and says which
+method it chose, unless told:
 
-- `nargs=n`: the method with `n` positional arguments, counting those with default values;
-  if there are several, the most general. `expose_to_excel(eigvals; nargs=1)` gives
-  `eigvals(A)`.
-- `method=m`: the method `m` itself, as `which` returns it, as in
-  `expose_to_excel(quantile; method=which(quantile, (AbstractVector, Real)))`.
+- `method=m`: the method `m` itself. The surest way is to ask `which` for the method that
+  values from Excel will reach: numbers arrive as `Float64`, text as `String`, a column
+  as a `Vector` and a row or block as a `Matrix` (see Marshalling in the documentation),
+  so `expose_to_excel(quantile; method=which(quantile, (Vector{Float64}, Float64)))`
+  follows the method that `=jl.quantile(A1:A100, 0.95)` calls.
+- `nargs=n`: the method with `n` positional arguments, counting those with default values,
+  the best by the same guess if there are several. `expose_to_excel(eigvals; nargs=1)`
+  gives `eigvals(A)`.
+
+Use `method` when the guess is wrong (the tooltip shows unexpected argument names), and in
+files included at every start-up, where a package update adding methods could change the
+guess.
 
 Trailing arguments are optional in Excel when a method without them takes the same first
 arguments, by name: those with default values (`f(a, b=2)`), and those of a method such as
@@ -59,7 +68,7 @@ Julia calls the method that takes the arguments given.
 ```julia
 expose_to_excel(bitstring)                       # =jl.bitstring(0.1)
 expose_to_excel(LinearAlgebra.eigvals; nargs=1)  # =jl.eigvals(A1:C3)
-expose_to_excel(evalpoly; broadcast=:z)          # =jl.evalpoly(A1:A20, B1:B3), a column
+expose_to_excel(evalpoly; broadcast=true)        # =jl.evalpoly(A1:A20, B1:B3), a column
 ```
 
 Descriptions, shown by Excel's Function Wizard and IntelliSense, come from the function's
@@ -115,7 +124,17 @@ end
 
 function _expose_chosen(f, julia_name, nargs, method; kwargs...)
     m = _pick_method(f, julia_name, nargs, method)
-    _expose(f, julia_name, m, _nrequired(f, m); kwargs...)
+    excel_name = _expose(f, julia_name, m, _nrequired(f, m); kwargs...)
+    # Which method was chosen decides the argument names, the help and what broadcast=true
+    # broadcasts, so say, when there was a choice to make - not counting shorter methods that
+    # only make its trailing arguments optional, as defaults do.
+    names = Base.method_argnames(m)[2:end]
+    prefix(o) = o.nargs < m.nargs &&Base.method_argnames(o)[2:end] == names[1:o.nargs-1]
+    nchoices = count(o -> !o.isva && (o === m || !prefix(o)), methods(f))
+    if method === nothing && nchoices > 1
+        @info "$excel_name follows $(_method_text(m)), chosen from $nchoices methods of $julia_name. Choose another with `method=which($julia_name, (types...))` or `nargs=`."
+    end
+    excel_name
 end
 
 function _expose(f, julia_name::String, m::Method, nrequired::Int; name=nothing, description::AbstractString="",
@@ -177,9 +196,15 @@ function _expose(f, julia_name::String, m::Method, nrequired::Int; name=nothing,
     excel_name
 end
 
+# What a worksheet can pass Julia: single values, and ranges as vectors (columns) or matrices,
+# typed when their values all have one type, else of Any. (A handle can pass any object.)
+const _XL_TYPES = (Float64, String, Bool, Missing, ExcelError,
+                   Vector{Float64}, Matrix{Float64}, Vector{String}, Matrix{String},
+                   Vector{Bool}, Matrix{Bool}, Vector{Any}, Matrix{Any})
+
 # The method Excel's function follows: `method` if given; else, among the non-varargs
-# methods, the most general with `nargs` positional arguments if given, or the (first) one
-# with the most arguments.
+# methods with `nargs` positional arguments (if not given, the most any has), the best by
+# _method_score.
 function _pick_method(f, julia_name, nargs, method)
     ms = collect(methods(f))
     isempty(ms) && throw(ArgumentError("`$julia_name` has no methods."))
@@ -190,25 +215,44 @@ function _pick_method(f, julia_name, nargs, method)
         return method
     end
     fixed = filter(m -> !m.isva, ms)
-    if nargs !== nothing
-        candidates = filter(m -> m.nargs - 1 == nargs, fixed)
-        if isempty(candidates)
-            counts = sort(unique(m.nargs - 1 for m in fixed))
-            has = isempty(counts) ? "only varargs methods" :
-                  "methods with $(join(counts, ", ", " or ")) positional arguments"
-            throw(ArgumentError("$julia_name has no method with $nargs positional arguments (not counting varargs methods); it has $has."))
-        end
-        # The most general: the one whose signature most others' fall within (eigvals(A::
-        # AbstractMatrix) before eigvals(A::Bidiagonal)); among equals, one taking what Excel
-        # mostly passes, ranges of numbers, then numbers (rank(A::AbstractMatrix) before
-        # rank(A::QRPivoted)); then the first.
-        takes(m, T) = Tuple{typeof(f), ntuple(_ -> T, nargs)...} <: m.sig
-        score(m) = (count(o -> o !== m && o.sig <: m.sig, candidates), takes(m, Matrix{Float64}), takes(m, Float64))
-        return candidates[argmax(score.(candidates))]
+    if nargs === nothing
+        isempty(fixed) && return ms[argmax([m.nargs for m in ms])]
+        # The most arguments of a method a worksheet can call, if any: eigvals(A, B), not
+        # eigvals(A::SymTridiagonal, vl, vu).
+        reachable = filter(m -> _reachable(f, m), fixed)
+        nargs = maximum(m.nargs - 1 for m in (isempty(reachable) ? fixed : reachable))
     end
-    candidates = isempty(fixed) ? ms : fixed
-    candidates[argmax([c.nargs for c in candidates])]
+    candidates = filter(m -> m.nargs - 1 == nargs, fixed)
+    if isempty(candidates)
+        counts = sort(unique(m.nargs - 1 for m in fixed))
+        has = isempty(counts) ? "only varargs methods" :
+              "methods with $(join(counts, ", ", " or ")) positional arguments"
+        throw(ArgumentError("$julia_name has no method with $nargs positional arguments (not counting varargs methods); it has $has."))
+    end
+    candidates[argmax([_method_score(f, m, candidates) for m in candidates])]
 end
+
+# Ranks methods with the same number of arguments, best highest, compared in order:
+# 1. Whether every argument can take something a worksheet passes (bitstring(x) before
+#    bitstring(B::BitArray), eigvals(A::AbstractMatrix) before eigvals(A::Bidiagonal)).
+# 2. The most general: the one whose signature most others' fall within.
+# 3. Taking ranges of numbers in every argument (rank(A::AbstractMatrix) before
+#    rank(x::Union{Number,AbstractVector})), then numbers.
+# Ties go to the first.
+function _method_score(f, m::Method, candidates)
+    takes(T) = Tuple{typeof(f), ntuple(_ -> T, m.nargs - 1)...} <: m.sig
+    (_reachable(f, m), count(o -> o !== m && o.sig <: m.sig, candidates), takes(Matrix{Float64}), takes(Float64))
+end
+
+# Whether each of m's arguments can take something a worksheet passes.
+function _reachable(f, m::Method)
+    n = m.nargs - 1
+    at(k, T) = Tuple{typeof(f), ntuple(i -> i == k ? T : Any, n)...}
+    all(k -> any(T -> typeintersect(m.sig, at(k, T)) !== Union{}, _XL_TYPES), 1:n)
+end
+
+# A method as the REPL shows it, but with just the file's name: "f(x) @ Base math.jl:94".
+_method_text(m::Method) = "$(first(split(string(m), " @ "))) @ $(m.module) $(basename(string(m.file))):$(m.line)"
 
 # How many of m's arguments Excel requires: the fewest any non-varargs method takes whose
 # arguments are named as m's first ones are. So f(a, b=2) has one, as do f(A, vl, vu) and
@@ -240,7 +284,7 @@ end
     @excel [name="..."] [description="..."] [argdescriptions=[...]] [broadcast=...] [handle=...] [volatile=...] function f(...) ... end
 
 Define a function and make it callable from Excel, as `jl.f` by default, following the
-method defined here (rather than the one with the most arguments). Options are as for
+method defined here, whatever other methods `f` has. Options are as for
 [`expose_to_excel`](@ref), e.g. `@excel broadcast=true f(x, y) = ...`. A docstring goes
 before `@excel`, as before the function.
 

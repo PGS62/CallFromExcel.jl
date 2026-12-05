@@ -2,11 +2,14 @@
 
 CallFromExcel is the successor to [JuliaExcel](https://github.com/PGS62/JuliaExcel.jl), and its version numbers start again at 0.1.0. The entries from JuliaExcel 2.4.1 down are JuliaExcel's, kept for the record of how it evolved, including its performance.
 
-## [Unreleased]
+## [0.2.1] - 2026-12-05
 
 ### Fixes
 
-- `expose_to_excel` chooses the method to follow more carefully when a function has several, preferring methods that can take what a worksheet passes, and says in the REPL which method it chose. Previously it could follow a method that no worksheet value reaches, so that `expose_to_excel(bitstring; broadcast=true)` followed `bitstring(B::BitArray)` and then broadcast nothing, failing on a range. What `expose_to_excel` returns, and so what a cell calling it with `JuliaEval` shows, now says which method it follows as well as the Excel name, such as `jl.bitstring follows bitstring(x::T) where T @ Base intfuncs.jl:1095, chosen from 2 methods`, where "chosen from" marks a guess. The documentation now recommends `method=which(f, (types...))`, with the types values from Excel arrive as, as the surest way to choose. See [Which method](https://pgs62.github.io/CallFromExcel.jl/dev/own_functions/#Which-method).
+- `expose_to_excel` chooses the method to follow more carefully when a function has several, preferring methods that can take what a worksheet passes. Previously it could follow a method that no worksheet value reaches, so that `expose_to_excel(bitstring; broadcast=true)` followed `bitstring(B::BitArray)` and then broadcast nothing, failing on a range. See [Which method](https://pgs62.github.io/CallFromExcel.jl/stable/own_functions/#Which-method).
+- Some functions exposed without `method` or `nargs` now follow a different method, so their arguments in Excel may have other names: `evalpoly`'s are now `x` and `p` (the method all worksheet values reach), not `z` and `p`, so `expose_to_excel(evalpoly; broadcast=:z)` becomes `expose_to_excel(evalpoly; broadcast=true)`.
+- What `expose_to_excel` returns, and so what a cell calling it with `JuliaEval` shows, now says which method it follows as well as the Excel name, such as `jl.bitstring follows bitstring(x::T) where T @ Base intfuncs.jl:1095, chosen from 2 methods`, where "chosen from" marks a guess. The same appears in the REPL.
+- The documentation recommends `method=which(f, (types...))`, with the types values from Excel arrive as, as the surest way to choose a method.
 
 ## [0.2.0] - 2026-12-04
 

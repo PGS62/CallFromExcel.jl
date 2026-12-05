@@ -1,6 +1,6 @@
 # CallFromExcel.jl - call Julia from Excel
 
-Call [Julia](https://julialang.org/) from Microsoft Excel worksheets and from VBA.
+Call [Julia](https://julialang.org/) from Microsoft Excel worksheets and from VBA. The code, issues and releases are on [GitHub](https://github.com/PGS62/CallFromExcel.jl).
 
 CallFromExcel is an Excel add-in that lets you use any Julia function in a worksheet formula. For example, `=JuliaEval("using LinearAlgebra")` makes the functions of one of Julia's standard libraries available, then `=JuliaCall("eigvals", A1:J10)` passes a range to Julia as a matrix and returns its eigenvalues to the worksheet (as complex numbers, if the matrix isn't symmetric) - something Excel has no built-in function for. Keep your front end in Excel, and do the heavy computation in Julia.
 

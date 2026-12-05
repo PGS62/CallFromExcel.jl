@@ -34,7 +34,9 @@ exposed_version() = _session_tag() * "#" * string(_exposed_count[])
 
 Make a Julia function, named by `fn_name` (evaluated in `Main`) or given itself,
 callable from Excel as a worksheet function, by default `jl.<its name>`. Returns the Excel
-name. The add-in registers exposed functions after `JuliaLaunch`, `JuliaInclude` and
+name and the method it follows, such as `"jl.bitstring follows bitstring(x::T) where T @
+Base intfuncs.jl:1095, chosen from 2 methods"` - shown in the cell when called with
+`JuliaEval`; "chosen from" marks a guess (see below). The add-in registers exposed functions after `JuliaLaunch`, `JuliaInclude` and
 `JuliaEval`, and when the ribbon's Register Functions button is clicked (for functions
 exposed from the REPL). [`@excel`](@ref) does the same for the method it's attached to.
 
@@ -45,7 +47,7 @@ but Excel shows one method's arguments, names and description, needs to know whi
 arguments may be left out, and `broadcast=true` goes by its declared argument types. When a
 function has several methods, `expose_to_excel` makes an informed guess - preferring
 methods that can take what a worksheet passes, then the most general - and says which
-method it chose, unless told:
+method it chose (in what it returns, and in the REPL), unless told:
 
 - `method=m`: the method `m` itself. The surest way is to ask `which` for the method that
   values from Excel will reach: numbers arrive as `Float64`, text as `String`, a column
@@ -126,15 +128,19 @@ function _expose_chosen(f, julia_name, nargs, method; kwargs...)
     m = _pick_method(f, julia_name, nargs, method)
     excel_name = _expose(f, julia_name, m, _nrequired(f, m); kwargs...)
     # Which method was chosen decides the argument names, the help and what broadcast=true
-    # broadcasts, so say, when there was a choice to make - not counting shorter methods that
-    # only make its trailing arguments optional, as defaults do.
+    # broadcasts, so say which, in what's returned - shown in the cell when called by
+    # JuliaEval - and whether it was a guess: one of several methods, not counting shorter
+    # methods that only make its trailing arguments optional, as defaults do.
     names = Base.method_argnames(m)[2:end]
     prefix(o) = o.nargs < m.nargs &&Base.method_argnames(o)[2:end] == names[1:o.nargs-1]
     nchoices = count(o -> !o.isva && (o === m || !prefix(o)), methods(f))
+    # Said in the REPL too, for a call made there, with advice too long for a cell.
+    follows = "$excel_name follows $(_method_text(m))"
     if method === nothing && nchoices > 1
-        @info "$excel_name follows $(_method_text(m)), chosen from $nchoices methods of $julia_name. Choose another with `method=which($julia_name, (types...))` or `nargs=`."
+        follows *= ", chosen from $nchoices methods"
+        @info "$follows of $julia_name. Choose another with `method=which($julia_name, (types...))` or `nargs=`."
     end
-    excel_name
+    follows
 end
 
 function _expose(f, julia_name::String, m::Method, nrequired::Int; name=nothing, description::AbstractString="",

@@ -67,13 +67,13 @@ Functions that take only whole numbers, such as `binomial` or `Dates.monthname`,
 Arguments with default values (`days=365`) are optional: leave them out at the end of a call, as in `=jl.birthday(23)`, and Julia uses the defaults; give them to override the defaults, as in `=jl.birthday(23, 366)`. Leaving out a required argument (`=jl.birthday()`), or one before an argument that is given (`=jl.birthday(, 366)`), is an error naming it. Keyword arguments aren't available as worksheet arguments; use [`JuliaCallNamedArgs`](@ref juliacallnamedargs) for those.
 
 ### Which method
-Which method runs is up to Julia's dispatch, from the arguments the formula gives. But Excel shows one method's arguments and description, needs to know which arguments can be left out, and `broadcast=true` goes by one method's declared argument types. `@excel` follows the method it's attached to. For a function with several methods, `expose_to_excel` makes an informed guess - preferring methods that can take what a worksheet passes, then the most general - and says in the REPL which it chose:
+Which method runs is up to Julia's dispatch, from the arguments the formula gives. But Excel shows one method's arguments and description, needs to know which arguments can be left out, and `broadcast=true` goes by one method's declared argument types. `@excel` follows the method it's attached to. For a function with several methods, `expose_to_excel` makes an informed guess - preferring methods that can take what a worksheet passes, then the most general - and says which it chose. `=JuliaEval("expose_to_excel(bitstring)")` shows, in its cell,
 
 ```
-[ Info: jl.bitstring follows bitstring(x::T) where T @ Base intfuncs.jl:1095, chosen from 2 methods of bitstring. ...
+jl.bitstring follows bitstring(x::T) where T @ Base intfuncs.jl:1095, chosen from 2 methods
 ```
 
-The guess is usually right; the tooltip's argument names show when it isn't. To choose:
+where "chosen from" marks a guess (it's left out when the function has one method, or when you choose it), and the same appears in the REPL. The guess is usually right; the method shown, or the tooltip's argument names, show when it isn't. To choose:
 
 - `method=m` follows the method `m`. The surest way is to ask Julia's `which` for the method that the values from Excel will reach, giving the types they arrive as:
 

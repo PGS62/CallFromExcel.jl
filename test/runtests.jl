@@ -808,21 +808,21 @@ end
     # The version the add-in compares: this session's tag, and a count every expose_to_excel bumps.
     v0 = C.exposed_version()
     @test startswith(v0, C.handle_session() * "#")
-    @test C.expose_to_excel("expose_test_f") == "jl.expose_test_f"
+    @test startswith(C.expose_to_excel("expose_test_f"), "jl.expose_test_f follows ")
     @test C.exposed_version() != v0
     v1 = C.exposed_version()
     @test (try C.expose_to_excel("expose_test!") catch end; C.exposed_version() == v1)   # a refusal doesn't
     @test C.exposed_functions()[1, 4] == "a\x1fb"
-    @test C.expose_to_excel("expose_test_f") == "jl.expose_test_f"           # exposing again replaces
-    @test C.expose_to_excel("expose_test_f"; name="PRICE_SWAP") == "PRICE_SWAP"
-    @test C.expose_to_excel("expose_test_f"; name="jl.σ") == "jl.σ"
-    @test C.expose_to_excel("expose_test_f"; name="abc.123") == "abc.123"
-    @test C.expose_to_excel("expose_test_f"; name="\\abc") == "\\abc"
+    @test startswith(C.expose_to_excel("expose_test_f"), "jl.expose_test_f follows ")           # exposing again replaces
+    @test startswith(C.expose_to_excel("expose_test_f"; name="PRICE_SWAP"), "PRICE_SWAP follows ")
+    @test startswith(C.expose_to_excel("expose_test_f"; name="jl.σ"), "jl.σ follows ")
+    @test startswith(C.expose_to_excel("expose_test_f"; name="abc.123"), "abc.123 follows ")
+    @test startswith(C.expose_to_excel("expose_test_f"; name="\\abc"), "\\abc follows ")
 
     # Names Excel can't register.
     @test occursin("isn't a valid Excel function name", msg(() -> C.expose_to_excel("expose_test!")))
     @test occursin("with `name=`", msg(() -> C.expose_to_excel("expose_test!")))
-    @test C.expose_to_excel("expose_test!"; name="jl.expose_test") == "jl.expose_test"
+    @test startswith(C.expose_to_excel("expose_test!"; name="jl.expose_test"), "jl.expose_test follows ")
     @test occursin("isn't a valid", msg(() -> C.expose_to_excel("expose_test_f"; name="1abc")))
     @test occursin("isn't a valid", msg(() -> C.expose_to_excel("expose_test_f"; name="a b")))
     @test occursin("too long", msg(() -> C.expose_to_excel("expose_test_f"; name="a"^256)))
@@ -836,7 +836,7 @@ end
     # Excel ignores case: jl.Expose_Test_F would replace jl.expose_test_f.
     @test occursin("ignores case", msg(() -> C.expose_to_excel("Expose_Test_F")))
     @test occursin("ignores case", msg(() -> C.expose_to_excel("expose_test_f"; name="price_swap")))
-    @test C.expose_to_excel("Expose_Test_F"; name="jl.Expose_Test_F2") == "jl.Expose_Test_F2"
+    @test startswith(C.expose_to_excel("Expose_Test_F"; name="jl.Expose_Test_F2"), "jl.Expose_Test_F2 follows ")
 
     # A rejected name records nothing.
     @test sort(C.exposed_functions()[:, 1]) ==
@@ -951,7 +951,7 @@ end
         expose_pick_s(x::Real) = 3
         expose_pick_v(x...) = 1
         """)
-    @test C.expose_to_excel("expose_pick_n") == "jl.expose_pick_n"
+    @test startswith(C.expose_to_excel("expose_pick_n"), "jl.expose_pick_n follows ")
     @test C._exposed["jl.expose_pick_n"].argnames == ["A", "tol"]
     C.expose_to_excel("expose_pick_n"; nargs=1)
     e = C._exposed["jl.expose_pick_n"]
@@ -981,10 +981,14 @@ end
     @test C._exposed["jl.expose_pick_g"].argnames == ["A"]
     C.expose_to_excel("expose_pick_r")                                  # the most arguments it can call
     @test C._exposed["jl.expose_pick_r"].argnames == ["x", "y"]
-    # Which method is followed is said only when there was a choice: not for defaults alone,
-    # nor when `method` names it.
-    @test_logs C.expose_to_excel("expose_doc_swap")
-    @test_logs C.expose_to_excel("expose_pick_b"; method=which(Main.expose_pick_b, (Float64,)))
+    # What's returned says which method is followed - with "chosen from", and in the REPL,
+    # only when there was a choice: not for defaults alone, nor when `method` names it.
+    @test match(r"^jl.expose_pick_b follows expose_pick_b\(x\) @ Main string:\d+, chosen from 2 methods$",
+                @test_logs((:info,), C.expose_to_excel("expose_pick_b"))) !== nothing
+    @test match(r"^jl.expose_doc_swap follows expose_doc_swap\(notional, fixed_rate, years, spread\) @ Main string:\d+$",
+                @test_logs(C.expose_to_excel("expose_doc_swap"))) !== nothing
+    @test match(r"^jl.expose_pick_b follows expose_pick_b\(x\) @ Main string:\d+$",
+                @test_logs(C.expose_to_excel("expose_pick_b"; method=which(Main.expose_pick_b, (Float64,))))) !== nothing
     # method: that method itself.
     C.expose_to_excel("expose_pick_n"; method=which(Main.expose_pick_n, (Int,)))
     e = C._exposed["jl.expose_pick_n"]
@@ -1135,9 +1139,9 @@ end
     @test call("jl.excel_test_list", [1 2], [3 4]) == [([1 2], 3) ([1 2], 4)]
     @test call("jl.excel_test_size", [1 2 3]) == (1, 3)
     @test occursin("isn't an argument", msg(() -> C.expose_to_excel("excel_test_plain"; broadcast=(:z,))))
-    @test C.expose_to_excel("excel_test_plain"; broadcast=(:a,)) == "jl.excel_test_plain"
+    @test startswith(C.expose_to_excel("excel_test_plain"; broadcast=(:a,)), "jl.excel_test_plain follows ")
     @test call("jl.excel_test_plain", [5 6], [1 2 3]) == [15 18]
-    @test C.expose_to_excel(Main.excel_test_plain; name="jl.plain2") == "jl.plain2"     # a function, not a name
+    @test startswith(C.expose_to_excel(Main.excel_test_plain; name="jl.plain2"), "jl.plain2 follows ")     # a function, not a name
     @test call("jl.plain2", [5 6], [1 2]) == [10 12]                      # by default, nothing broadcasts
 
     # An array for each element can't spill; an unknown name (a relaunched Julia).

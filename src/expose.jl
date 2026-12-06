@@ -440,6 +440,7 @@ function _docstring(f, m)
     found = String[]
     matching = Pair{Any,String}[]
     whole = String[]
+    own = String[]
     for mod in Base.Docs.modules
         meta = Base.Docs.meta(mod)
         haskey(meta, binding) || continue
@@ -450,6 +451,7 @@ function _docstring(f, m)
             elseif sig <: docsig
                 push!(matching, docsig => text)
             end
+            mod === binding.mod && push!(own, text)
             push!(found, text)
         end
     end
@@ -457,8 +459,12 @@ function _docstring(f, m)
     # eigvals(A, B)'s, which takes eigvals(A) too.
     isempty(matching) || return last(matching[argmax([count(o -> d <: first(o), matching) for (d, _) in matching])])
     # Else the docstring for the function as a whole, which Julia records with signature
-    # Union{}: Random's for shuffle, though DataFrames documents its shuffle(df) method too.
+    # Union{}; else the only one from the function's own module, rather than one a package
+    # adds for its own method. So shuffle gets Random's docstring, not DataFrames' for
+    # shuffle(df) - Random's being for the whole function on Julia 1.13, for shuffle(rng, v)
+    # on 1.10.
     length(whole) == 1 && return only(whole)
+    length(own) == 1 && return only(own)
     length(found) == 1 ? only(found) : ""
 end
 

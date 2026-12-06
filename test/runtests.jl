@@ -1,5 +1,6 @@
 using CallFromExcel
 using Dates
+using Random: shuffle
 using SHA
 using Test
 
@@ -993,6 +994,24 @@ end
     C.expose_to_excel("expose_pick_n"; method=which(Main.expose_pick_n, (Int,)))
     e = C._exposed["jl.expose_pick_n"]
     @test e.argnames == ["x"] && e.description == "A number."
+    # A docstring for the whole function (signature Union{}) is used when none is for the
+    # method's signature, even if another method has its own - as for Random's shuffle, whose
+    # shuffle(df) method DataFrames documents.
+    include_string(Main, """
+        expose_doc_whole(x) = 1
+        \"\"\"
+            expose_doc_whole(s::Symbol)
+        A symbol.
+        \"\"\"
+        expose_doc_whole(s::Symbol) = 2
+        \"The whole function.\"
+        expose_doc_whole
+        """)
+    C.expose_to_excel("expose_doc_whole"; method=which(Main.expose_doc_whole, (Float64,)))
+    @test C._exposed["jl.expose_doc_whole"].description == "The whole function."
+    C.expose_to_excel("expose_doc_whole"; method=which(Main.expose_doc_whole, (Symbol,)))
+    @test C._exposed["jl.expose_doc_whole"].description == "A symbol."
+    @test startswith(C._docstring(shuffle, which(shuffle, (Vector{Float64},))), "    shuffle(")
     # Errors say what's wrong.
     err(f) = try f(); "" catch ex; sprint(showerror, ex) end
     @test occursin("no method with 3 positional arguments (not counting varargs methods); it has methods with 1 or 2",

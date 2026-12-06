@@ -439,18 +439,26 @@ function _docstring(f, m)
     sig = Base.tuple_type_tail(m.sig)
     found = String[]
     matching = Pair{Any,String}[]
+    whole = String[]
     for mod in Base.Docs.modules
         meta = Base.Docs.meta(mod)
         haskey(meta, binding) || continue
         for (docsig, ds) in meta[binding].docs
             text = join(string.(ds.text))
-            sig <: docsig && push!(matching, docsig => text)
+            if docsig === Union{}
+                push!(whole, text)
+            elseif sig <: docsig
+                push!(matching, docsig => text)
+            end
             push!(found, text)
         end
     end
     # Of the docstrings whose signatures take m's, the most specific: some are loose, as
     # eigvals(A, B)'s, which takes eigvals(A) too.
     isempty(matching) || return last(matching[argmax([count(o -> d <: first(o), matching) for (d, _) in matching])])
+    # Else the docstring for the function as a whole, which Julia records with signature
+    # Union{}: Random's for shuffle, though DataFrames documents its shuffle(df) method too.
+    length(whole) == 1 && return only(whole)
     length(found) == 1 ? only(found) : ""
 end
 

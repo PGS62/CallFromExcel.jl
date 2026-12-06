@@ -47,6 +47,17 @@ See also [`@excel`](@ref) and [`expose_to_excel`](@ref) in the [Julia API](api.m
 
 and then `=jl.pinv(A1:B2)` returns the pseudo-inverse of a matrix, even of a singular one, for which `MINVERSE` gives `#NUM!`. To have functions available whenever Julia starts, put the calls, with the `using` lines they need, in a file you include.
 
+In the demo below, three functions from Julia and its standard library become worksheet functions, one `JuliaEval` formula each:
+
+- **`bitstring`** shows the 64 bits Excel stores for a number. `broadcast=true` makes it take a range, giving one result per cell. A16 holds `=0.1+0.2` and A17 holds `0.3`. Both display as 0.3, but their last bits differ: the sum is the floating-point number just above 0.3.
+- **`reverse`** has many methods, for arrays as well as strings. `method=which(reverse, (String,))` picks the one for a string, so the tooltip shows that method's argument and docstring, and `broadcast=true` reverses each cell in turn. Because the method was chosen explicitly, A10 doesn't say "chosen from".
+- **`shuffle`**, from the Random standard library, is exposed with `name="SHUFFLE"`, so it needs no `jl.` prefix. Excel has no function of that name to clash with. Its tooltip comes from the docstring like the others. `volatile=true` makes it reshuffle at every calculation, as Excel's `RAND` and `RANDARRAY` do: pressing F9 at the end gives a new order each time.
+
+ * The annotations in brown text ("Formula at...") are to make what's happening in the demo clearer. They won't appear when you try CallFromExcel for yourself.
+ * Replay the GIF by refreshing your browser (F5).
+
+![Three Julia functions made into worksheet functions with expose_to_excel: bitstring showing that 0.1+0.2 and 0.3 are stored differently, reverse applied to a column of words, and shuffle exposed as the volatile function SHUFFLE, reshuffling at each recalculation](assets/images/exposingexistingjuliafunctions.gif)
+
 Some examples, each to be run in Julia, with `using LinearAlgebra` for `cond` and `eigvals`, and `using Statistics` (with the Statistics package installed) for `quantile`:
 
 |Julia|In Excel|

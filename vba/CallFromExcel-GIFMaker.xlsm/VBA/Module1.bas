@@ -85,9 +85,13 @@ Sub MakeGIF()
           Dim waitTime As Double
           Dim OtherCommand As String
           Dim shInstructions As Worksheet
+          Dim SpeedFactor As Double
           
-
+          SpeedFactor = 1
+          On Error Resume Next
+          SpeedFactor = ActiveSheet.Range("SpeedFactor").Value
 1         On Error GoTo ErrHandler
+
 2         Set shInstructions = ActiveSheet
 3         AppActivate shInstructions.Range("WindowToActivate").Value
 4         shInstructions.Calculate
@@ -96,8 +100,8 @@ Sub MakeGIF()
 7         End With
 
 8         For i = 1 To UBound(Keys, 1)
-9             DelayAfter = shInstructions.Range("DelayAfter").Offset(i - 1).Value
-10            DelayBetween = shInstructions.Range("DelayBetween").Offset(i - 1).Value
+9             DelayAfter = shInstructions.Range("DelayAfter").Offset(i - 1).Value * SpeedFactor
+10            DelayBetween = shInstructions.Range("DelayBetween").Offset(i - 1).Value * SpeedFactor
 11            OtherCommand = shInstructions.Range("OtherCommand").Offset(i - 1).Value
 12            Key = Keys(i, 1)
 

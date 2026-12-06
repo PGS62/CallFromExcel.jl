@@ -6,7 +6,7 @@ CallFromExcel is the successor to [JuliaExcel](https://github.com/PGS62/JuliaExc
 
 ### Fixes
 
-- A function exposed with `expose_to_excel` now gets its tooltip and Insert Function description from the docstring for the function as a whole, when none is written for the method it follows. Previously the description could be empty when a package documented another method of the function: `shuffle` from Random had none, because DataFrames documents its `shuffle(df)` method.
+- A function exposed with `expose_to_excel` now gets its tooltip and Insert Function description from the docstring for the function as a whole, or else from the one in the module that defines it, when none is written for the method it follows. Previously the description could be empty when a package documented another method of the function: `shuffle` from Random had none, because DataFrames documents its `shuffle(df)` method.
 - The documentation's [Exposing existing functions](https://pgs62.github.io/CallFromExcel.jl/stable/own_functions/#Exposing-existing-functions) has a demo GIF, exposing `bitstring`, `reverse` and `shuffle` (as the volatile `SHUFFLE`).
 
 ## [0.2.1] - 2026-12-05

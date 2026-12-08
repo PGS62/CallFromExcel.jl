@@ -990,6 +990,11 @@ end
                 @test_logs(C.expose_to_excel("expose_doc_swap"))) !== nothing
     @test match(r"^jl.expose_pick_b follows expose_pick_b\(x\) @ Main string:\d+$",
                 @test_logs(C.expose_to_excel("expose_pick_b"; method=which(Main.expose_pick_b, (Float64,))))) !== nothing
+    # ...and which arguments broadcast, if any: with broadcast=true, those not declared as arrays.
+    @test match(r"^jl.expose_pick_b follows expose_pick_b\(x\) @ Main string:\d+, chosen from 2 methods; broadcasts x$",
+                C.expose_to_excel("expose_pick_b"; broadcast=true)) !== nothing
+    @test endswith(@test_logs((:info,), C.expose_to_excel(evalpoly; broadcast=true)), "; broadcasts x")  # not p::AbstractVector
+    @test endswith(@test_logs((:info,), C.expose_to_excel(evalpoly; broadcast=:p, name="jl.evalpoly_p")), "; broadcasts p")
     # method: that method itself.
     C.expose_to_excel("expose_pick_n"; method=which(Main.expose_pick_n, (Int,)))
     e = C._exposed["jl.expose_pick_n"]

@@ -2,6 +2,12 @@
 
 CallFromExcel is the successor to [JuliaExcel](https://github.com/PGS62/JuliaExcel.jl), and its version numbers start again at 0.1.0. The entries from JuliaExcel 2.4.1 down are JuliaExcel's, kept for the record of how it evolved, including its performance.
 
+## [Unreleased]
+
+### Changes
+
+- What `expose_to_excel` returns ends with the arguments that broadcast, if any, as in `jl.evalpoly follows evalpoly(x, p::AbstractVector) @ Base.Math math.jl:107, chosen from 5 methods; broadcasts x`. With `broadcast=true`, which arguments broadcast depends on the method followed, and before, exposing a function with and without broadcasting returned the same text.
+
 ## [0.2.2] - 2026-12-06
 
 ### Fixes

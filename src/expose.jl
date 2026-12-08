@@ -36,7 +36,8 @@ Make a Julia function, named by `fn_name` (evaluated in `Main`) or given itself,
 callable from Excel as a worksheet function, by default `jl.<its name>`. Returns the Excel
 name and the method it follows, such as `"jl.bitstring follows bitstring(x::T) where T @
 Base intfuncs.jl:1095, chosen from 2 methods"` - shown in the cell when called with
-`JuliaEval`; "chosen from" marks a guess (see below). The add-in registers exposed functions after `JuliaLaunch`, `JuliaInclude` and
+`JuliaEval`; "chosen from" marks a guess (see below), and "; broadcasts x, ..." lists the
+arguments that broadcast, if any (see Broadcasting). The add-in registers exposed functions after `JuliaLaunch`, `JuliaInclude` and
 `JuliaEval`, and when the ribbon's Register Functions button is clicked (for functions
 exposed from the REPL). [`@excel`](@ref) does the same for the method it's attached to.
 
@@ -140,6 +141,10 @@ function _expose_chosen(f, julia_name, nargs, method; kwargs...)
         follows *= ", chosen from $nchoices methods"
         @info "$follows of $julia_name. Choose another with `method=which($julia_name, (types...))` or `nargs=`."
     end
+    # Which arguments broadcast, as broadcast=true goes by the method's declared types: two
+    # cells that differ only in broadcasting would otherwise read the same.
+    e = _exposed[excel_name]
+    any(e.bcast) && (follows *= "; broadcasts " * join(e.argnames[e.bcast], ", "))
     follows
 end
 

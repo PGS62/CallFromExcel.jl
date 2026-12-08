@@ -84,7 +84,7 @@ Which method runs is up to Julia's dispatch, from the arguments the formula give
 jl.bitstring follows bitstring(x::T) where T @ Base intfuncs.jl:1095, chosen from 2 methods
 ```
 
-where "chosen from" marks a guess (it's left out when the function has one method, or when you choose it), and the same appears in the REPL. The guess is usually right; the method shown, or the tooltip's argument names, show when it isn't. To choose:
+where "chosen from" marks a guess (it's left out when the function has one method, or when you choose it), and the same appears in the REPL. With broadcasting, the text ends with the arguments that broadcast, such as `; broadcasts x`, since with `broadcast=true` they depend on the method followed. The guess is usually right; the method shown, or the tooltip's argument names, show when it isn't. To choose:
 
 - `method=m` follows the method `m`. The surest way is to ask Julia's `which` for the method that the values from Excel will reach, giving the types they arrive as:
 

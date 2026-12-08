@@ -31,17 +31,6 @@ Sub SendUnicodeChar(ch As String)
     SendInput 2, b(0), INPUT_SIZE
 End Sub
 
-
-
-
-
-
-
-
-
-
-
-
 ' -----------------------------------------------------------------------------------------------------------------------
 ' Procedure : sElapsedTime
 ' Author    : Philip Swannell

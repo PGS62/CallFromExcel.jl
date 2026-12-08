@@ -1,8 +1,10 @@
 ﻿,"Audit",,,,
 ,,,,,
-,"All 11 rows shown.",,,,
+,"All 13 rows shown.",,,,
 ,"Dbl-click","Double-click","Dbl-click","Double-click","Double-click to filter"
 ,"Version","Date","Time","Author","Comment"
+,13,2026-12-08,0.659571759257233,"Philip Swannell","Started work on GIF10, planned as a replacement for GIF4 aka demo.gif."
+,12,2026-12-08,0.643807870372257,"Philip Swannell","Moved notes from being duplicated on each GIF… worksheet to the Notes worksheet. Plus other tidyups."
 ,11,2026-12-05,0.758541666669771,"Philip Swannell","Added generator for GIF9 - exposing existing functions."
 ,10,2026-11-28,0.807592592595029,"Philip Swannell","Added ability to generate GIF8 that demonstrates use of handles."
 ,9,2026-11-11,0.454131944446999,"Philip Swannell","Broke links to SolumAddin."

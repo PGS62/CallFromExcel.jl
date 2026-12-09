@@ -1,7 +1,4 @@
 ﻿AuditSheetComments.txt
-Formulas\GIF10.tsv
-Formulas\GIF8.tsv
-Formulas\GIF9.tsv
 Values\Audit.csv
 Values\GIF1.csv
 Values\GIF10.csv

@@ -343,6 +343,7 @@ across cells correctly - `Main.eval` of that `:toplevel` expression evaluates ea
 turn and yields the value of the last one.
 """
 function srv_eval_inner(expression::String)::String
+    expression in _ADDIN_EVALS && return _srv_addin_eval(expression)
     global last_question = expression
     if _display_results[]
         printstyled("question> ", color=:green)
@@ -452,6 +453,41 @@ function split_named_args(args::AbstractVector)
     args[1:sep-1], NamedTuple{Tuple(Symbol.(names))}(Tuple(values))
 end
 
+# Calls the add-in makes for its own bookkeeping - registering named worksheet functions,
+# managing handles' lifetimes, JuliaHandleInfo - rather than on behalf of a formula. They
+# aren't shown in the REPL with display_results, and don't replace last_question,
+# args_from_xl or last_answer, which describe the user's last call: the add-in checks
+# exposed_version after every JuliaEval, for instance, which would otherwise leave
+# answer_again() repeating that check. (handle_create and friends aren't here: they run the
+# user's code, so they are shown and recorded like any other call.)
+const _ADDIN_CALLS = Set(["CallFromExcel.exposed_version", "CallFromExcel.exposed_functions",
+    "CallFromExcel.handle_session", "CallFromExcel.handle_count", "CallFromExcel.handle_list",
+    "CallFromExcel.handle_free"])
+
+# The same, for /eval: the ribbon asks whether display_results is on, to show its check box.
+const _ADDIN_EVALS = Set(["CallFromExcel.display_results()"])
+
+struct _DecodeFailure
+    e::Any
+end
+
+function _srv_addin_call(decoded)::String
+    try
+        fn = getfield(@__MODULE__, Symbol(chopprefix(first(decoded), "CallFromExcel.")))
+        Base.invokelatest(_encode_result_for_xl, Base.invokelatest(fn, decoded[2:end]...))
+    catch e
+        _encode_failure(sprint(showerror, e))
+    end
+end
+
+function _srv_addin_eval(expression::String)::String
+    try
+        Base.invokelatest(_encode_result_for_xl, Main.eval(Meta.parseall(expression)))
+    catch e
+        _encode_failure(sprint(showerror, e))
+    end
+end
+
 """
     srv_call_inner(payload::String; named_args::Bool=false)::String
 
@@ -479,6 +515,16 @@ function, and `broadcast` is called explicitly instead of a plain call. As with 
 in Julia, named arguments are passed unchanged to every call, not broadcast over.
 """
 function srv_call_inner(payload::String; named_args::Bool=false)::String
+    # Decoded first, so that the add-in's own calls can be told apart before anything is
+    # recorded; a payload that can't be decoded fails below, as any other call would.
+    decoded = try
+        decode_from_xl(payload)
+    catch e
+        _DecodeFailure(e)
+    end
+    if !named_args && decoded isa AbstractVector && !isempty(decoded) && first(decoded) in _ADDIN_CALLS
+        return _srv_addin_call(decoded)
+    end
     fn_name = "<unknown>"
     global args_from_xl = ["<unknown>"]
     global kwargs_from_xl = NamedTuple()
@@ -487,7 +533,7 @@ function srv_call_inner(payload::String; named_args::Bool=false)::String
     kwpart = named_args ? "; kwargs_from_xl..." : ""
     exposed_name = nothing
     global last_answer = try
-        decoded = decode_from_xl(payload)
+        decoded isa _DecodeFailure && throw(decoded.e)
         fn_name = decoded[1]::String
         if fn_name == "CallFromExcel._call_exposed"
             # A named worksheet function (=jl.f(...)). Shown in the REPL as a call of f itself,

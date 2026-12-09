@@ -1271,6 +1271,35 @@ end
     empty!(C._exposed)
 end
 
+@testset "The add-in's own calls aren't shown or recorded" begin
+    C = CallFromExcel
+    srv(args...) = C.decode_from_xl(C.srv_call_inner(C.encode_for_xl(Any[args...])))
+    shown_by(f) = mktemp() do path, io
+        redirect_stdout(f, io)
+        close(io)
+        read(path, String)
+    end
+    was = C._display_results[]
+    C._display_results[] = true
+    try
+        out = shown_by(() -> srv("+", 1.0, 2.0))                  # the user's call: shown, recorded
+        @test occursin("question> +(args_from_xl...)", out)
+        @test C.last_question == "+(args_from_xl...)" && C.args_from_xl == [1.0, 2.0] && C.last_answer == 3.0
+        out = shown_by() do
+            @test srv("CallFromExcel.exposed_version") isa String
+            @test srv("CallFromExcel.handle_count") isa Real
+            @test C.decode_from_xl(C.srv_eval_inner("CallFromExcel.display_results()")) == true
+            # A malformed key fails - quietly too - as a failure for the add-in ("X...").
+            @test startswith(C.srv_call_inner(C.encode_for_xl(Any["CallFromExcel.handle_free", "x"])), "X")
+        end
+        @test !occursin("question>", out) && !occursin("answer>", out)
+        @test C.last_question == "+(args_from_xl...)" && C.args_from_xl == [1.0, 2.0] && C.last_answer == 3.0
+        @test C.answer_again() == 3.0
+    finally
+        C._display_results[] = was
+    end
+end
+
 @testset "Reminder to run installme()" begin
     mktempdir() do dir
         versionfile = joinpath(dir, "version.txt")

@@ -14,9 +14,9 @@ CallFromExcel is an Excel add-in that lets you use any Julia function in a works
  * CallFromExcel is the successor to [JuliaExcel](https://github.com/PGS62/JuliaExcel.jl), with its Excel add-in rewritten from VBA to C# for speed. See [Upgrading from JuliaExcel](@ref upgrading-from-juliaexcel).
 
 ## Demo
-Here's a quick demonstration of CallFromExcel's functions in action.
- * See how the Julia session on the left responds to the action in Excel on the right, once `display_results(true)` has been called (the formula at A7 does this).
- * The annotations in brown text ("Formula at...") are to make what's happening in the demo clearer. They won't appear when you try CallFromExcel for yourself.
- * Replay the GIF by refreshing your browser (F5).
+Here's a quick demonstration of CallFromExcel's functions in action. The Julia session on the left echoes each call from Excel on the right, once `display_results(true)` has been called (the formula at A7 does this). The annotations in brown text ("Formula at...") are there to make the demo clearer; they won't appear when you try CallFromExcel for yourself. To replay the GIF, refresh your browser (F5). Things to look for:
+ * **Complex numbers (E13).** `eigvals` returns the eigenvalues of the matrix in A13:C15 - something Excel has no function for. They're complex, and come back as text in the format of Excel's `COMPLEX` function, such as `1-2i`, which Excel's `IMREAL`, `IMSUM` etc. understand. See [Marshalling](marshalling.md).
+ * **Your own worksheet function (A18 and B21).** `@excel` turns a one-line Julia function into a worksheet function, `jl.birthday`, which Excel then offers as you type `=jl.`. With `broadcast=true`, it works over the range A21:A26: in a group of 23 people, it's more likely than not that two share a birthday. See [Your own worksheet functions](own_functions.md).
+ * **Exact arithmetic (A29 and A31).** Julia's arbitrary-precision integers give 60! exactly, all 82 digits. Excel's `FACT` gets only the first 15 right.
 
 ![Calling Julia from Excel: JuliaLaunch, eigenvalues with JuliaCall, a Julia function made into the worksheet function jl.birthday with @excel, and a 60-digit factorial, with the Julia REPL echoing each call](assets/images/demo.gif)

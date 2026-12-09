@@ -8,6 +8,11 @@ CallFromExcel is the successor to [JuliaExcel](https://github.com/PGS62/JuliaExc
 
 - What `expose_to_excel` returns ends with the arguments that broadcast, if any, as in `jl.evalpoly follows evalpoly(x, p::AbstractVector) @ Base.Math math.jl:107, chosen from 5 methods; broadcasts x`. With `broadcast=true`, which arguments broadcast depends on the method followed, and before, exposing a function with and without broadcasting returned the same text.
 
+### Fixes
+
+- With Display Results on, the REPL no longer shows the add-in's own bookkeeping calls (such as `CallFromExcel.exposed_version`), and they no longer overwrite `last_question`, so `answer_again()` repeats your own last call.
+- New demo GIF on the README and the documentation's [home page](https://pgs62.github.io/CallFromExcel.jl/stable/).
+
 ## [0.2.2] - 2026-12-06
 
 ### Fixes

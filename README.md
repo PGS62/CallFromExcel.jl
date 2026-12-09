@@ -18,7 +18,7 @@ CallFromExcel is an Excel add-in that lets you use any Julia function in a works
 **Documentation: https://pgs62.github.io/CallFromExcel.jl/stable/**
 
 <a href="#no-click">
-  <img src="images/demo.gif" alt="Calling Julia from Excel worksheet formulas with JuliaLaunch, JuliaEval and JuliaCall, with the Julia REPL echoing each call" />
+  <img src="images/demo.gif" alt="Calling Julia from Excel: JuliaLaunch, eigenvalues with JuliaCall, a Julia function made into the worksheet function jl.birthday with @excel, and a 60-digit factorial, with the Julia REPL echoing each call" />
 </a>
 
 ## Installation

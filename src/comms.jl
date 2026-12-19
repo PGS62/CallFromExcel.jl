@@ -642,7 +642,11 @@ function start_server(start::Int=2700)
     while true
         try
             bound_port = port
-            _server[] = HTTP.serve!("127.0.0.1", port) do req
+            # HTTP.jl 2 caps request bodies at 64 MiB by default - about 4.2 million Doubles in
+            # the "V" format - and an over-size request then fails as if Julia weren't there.
+            # max_body_bytes=0 removes the cap. (HTTP.jl 1, also allowed by [compat], has no cap.)
+            serve_kwargs = pkgversion(HTTP) >= v"2" ? (; max_body_bytes=0) : (;)
+            _server[] = HTTP.serve!("127.0.0.1", port; serve_kwargs...) do req
                 rejection = _reject_request(req, bound_port)
                 rejection === nothing || return rejection
                 # /ping has no side effects: Excel uses it to check that the Julia on a port is

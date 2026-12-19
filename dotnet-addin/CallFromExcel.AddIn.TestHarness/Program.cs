@@ -5,6 +5,9 @@ namespace CallFromExcel.AddIn.TestHarness
         private static int Main(string[] args)
         {
             bool selfOk = WireFormatTests.RunAll();
+            System.Console.WriteLine();
+            System.Console.WriteLine("--- Refused requests (fake server) ---");
+            selfOk &= RefusedRequestTests.RunAll();
 
             bool juliaOk = true;
             if (args.Length > 0 && args[0] == "nojulia")

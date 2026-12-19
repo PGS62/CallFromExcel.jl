@@ -89,7 +89,8 @@ namespace CallFromExcel.AddIn
         }
 
         // False means Julia couldn't be reached on this port. A non-200 response is a real
-        // error for the caller to see, so it throws instead.
+        // error for the caller to see, so it throws instead, as does a request that Julia,
+        // though reachable, drops without replying.
         private static bool TryPost(int port, string path, string payload, out string result)
         {
             byte[] request = BuildRequest(path, payload, JuliaPort.TokenFor(port));
@@ -104,7 +105,7 @@ namespace CallFromExcel.AddIn
                 Response response;
                 if (pooled.TrySend(request, out response))
                 {
-                    return Finish(pooled, response, out result);
+                    return Finish(pooled, response, request.Length, out result);
                 }
                 pooled.Dispose();
             }
@@ -124,11 +125,34 @@ namespace CallFromExcel.AddIn
             Response freshResponse;
             if (!fresh.TrySend(request, out freshResponse))
             {
+                // Julia answered the /ping on this very connection, so it is running: it
+                // dropped this request. HTTP.jl 2 aborts the connection when a request is over
+                // its size limit, often before its 413 reply (see Finish) can be read, and the
+                // connection also goes if Julia exits while running the call. Reporting "no
+                // connection" here, as before, sent the user to JuliaLaunch for nothing.
                 fresh.Dispose();
-                result = null;
-                return false;
+                throw new InvalidOperationException(DroppedRequestMessage(request.Length));
             }
-            return Finish(fresh, freshResponse, out result);
+            return Finish(fresh, freshResponse, request.Length, out result);
+        }
+
+        private static string DroppedRequestMessage(int requestBytes)
+        {
+            if (requestBytes < 1024 * 1024) return "Julia closed the connection without replying to this call. It may have stopped while running it: see its window.";
+            return "Julia closed the connection without replying to this call, which sent it " + Megabytes(requestBytes) +
+                ". It may have refused a request that large, or stopped while running the call: see its window.";
+        }
+
+        private static string RefusedRequestMessage(int statusCode, string reasonPhrase, int requestBytes)
+        {
+            return "Julia's HTTP server refused this call" +
+                (requestBytes < 1024 * 1024 ? "" : ", which sent it " + Megabytes(requestBytes)) +
+                ": HTTP " + statusCode + " (" + reasonPhrase + ").";
+        }
+
+        private static string Megabytes(int bytes)
+        {
+            return (bytes / (1024.0 * 1024.0)).ToString("0.0", CultureInfo.InvariantCulture) + " MB";
         }
 
         // Whether a new connection reaches this Excel's own Julia: a /ping (no side effects)
@@ -146,8 +170,18 @@ namespace CallFromExcel.AddIn
             return expected.Length > 0 && response.ServerToken == expected;
         }
 
-        private static bool Finish(Connection connection, Response response, out string result)
+        private static bool Finish(Connection connection, Response response, int requestBytes, out string result)
         {
+            if (response.StatusCode != 200 && response.StatusCode != WrongTokenStatus && !FromServer(connection.Port, response))
+            {
+                // An error reply without the server token, on a connection that answered a /ping
+                // with it (every connection carrying a request has: VerifiedServer), so from
+                // Julia's HTTP server itself rather than from CallFromExcel's handler - such as
+                // HTTP.jl 2's 413 to a request over its size limit. Julia is running, so
+                // reporting it as not reachable would send the user to JuliaLaunch for nothing.
+                connection.Dispose();
+                throw new InvalidOperationException(RefusedRequestMessage(response.StatusCode, response.ReasonPhrase, requestBytes));
+            }
             if (response.StatusCode == WrongTokenStatus || !FromServer(connection.Port, response))
             {
                 // Whatever holds this port is not this Excel's Julia session: as far as this

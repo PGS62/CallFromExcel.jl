@@ -7,6 +7,7 @@ CallFromExcel is the successor to [JuliaExcel](https://github.com/PGS62/JuliaExc
 ### Fixes
 
 - Calls passing more than about 4 million numbers (64 MiB of data) to Julia, such as `JuliaCall("f", A1:J1000000)`, now work with HTTP.jl 2. Previously HTTP.jl 2's default limit on request size made them fail with the message that there was no connection between Excel and Julia.
+- When a running Julia refuses a call, or closes the connection without replying to it, the error now says so, instead of saying that there is no connection between Excel and Julia and suggesting `JuliaLaunch`.
 
 ## [0.2.3] - 2026-12-09
 

@@ -514,11 +514,14 @@ can't just be handed to `Meta.parse` as-is - the dot is stripped before resolvin
 function, and `broadcast` is called explicitly instead of a plain call. As with `f.(x; k=v)`
 in Julia, named arguments are passed unchanged to every call, not broadcast over.
 """
-function srv_call_inner(payload::String; named_args::Bool=false)::String
+function srv_call_inner(payload::Union{String,Vector{UInt8}}; named_args::Bool=false)::Union{String,Vector{UInt8}}
+    # A Vector{UInt8} payload is a call container in the binary wire format (binary.jl,
+    # PROTOTYPE), whose reply is binary too when the result allows (encode_result_binary).
+    binary = payload isa Vector{UInt8}
     # Decoded first, so that the add-in's own calls can be told apart before anything is
     # recorded; a payload that can't be decoded fails below, as any other call would.
     decoded = try
-        decode_from_xl(payload)
+        binary ? decode_call_container(payload) : decode_from_xl(payload)
     catch e
         _DecodeFailure(e)
     end
@@ -590,7 +593,8 @@ function srv_call_inner(payload::String; named_args::Bool=false)::String
         end
         println("")
     end
-    success ? Base.invokelatest(_encode_result_for_xl, last_answer) : _encode_failure(last_answer)
+    success ? Base.invokelatest(binary ? encode_result_binary : _encode_result_for_xl, last_answer) :
+              _encode_failure(last_answer)
 end
 
 """
@@ -653,7 +657,9 @@ function start_server(start::Int=2700)
                 # alive and serving it, without disturbing last_question/last_answer.
                 req.target == "/ping" && return _text_response("CallFromExcel")
 
-                body = String(req.body)
+                # A call container in the binary wire format (binary.jl, PROTOTYPE) stays bytes.
+                bytes = _body_bytes(req.body)
+                body = req.target in ("/call", "/callkw") && is_call_container(bytes) ? bytes : String(req.body)
                 # No default endpoint: the add-in always names one, so anything else is a bug worth
                 # reporting rather than guessing.
                 # invokelatest: so a request sees functions defined by earlier requests. HTTP.jl 2
@@ -669,7 +675,7 @@ function start_server(start::Int=2700)
                              req.target == "/callkw" ? Base.invokelatest(srv_call_inner, body; named_args=true) :
                              return HTTP.Response(404, ["X-CallFromExcel-Server" => server_token[]],
                                                   "Unknown CallFromExcel endpoint $(req.target)")
-                    _text_response(result)
+                    result isa Vector{UInt8} ? _binary_response(result) : _text_response(result)
                 catch e
                     HTTP.Response(500, ["X-CallFromExcel-Server" => server_token[]], sprint(showerror, e))
                 end
@@ -780,6 +786,16 @@ end
 _text_response(s::String) = HTTP.Response(200, ["Content-Type" => "text/plain; charset=utf-8",
     "Content-Length" => string(ncodeunits(s)), "X-CallFromExcel-Server" => server_token[],
     "X-CallFromExcel-Exposed" => exposed_version(), "X-CallFromExcel-Handles" => string(handle_count())], s)
+
+# A request's body as bytes: HTTP.jl 1 gives a Vector{UInt8}, HTTP.jl 2 a BytesBody holding one.
+_body_bytes(b::Vector{UInt8}) = b
+_body_bytes(b::AbstractVector{UInt8}) = Vector{UInt8}(b)
+_body_bytes(b) = _body_bytes(b.data)
+
+# A reply in the binary wire format (binary.jl, PROTOTYPE), with the same headers.
+_binary_response(b::Vector{UInt8}) = HTTP.Response(200, ["Content-Type" => "application/octet-stream",
+    "Content-Length" => string(length(b)), "X-CallFromExcel-Server" => server_token[],
+    "X-CallFromExcel-Exposed" => exposed_version(), "X-CallFromExcel-Handles" => string(handle_count())], b)
 
 """
     warm_up(port)

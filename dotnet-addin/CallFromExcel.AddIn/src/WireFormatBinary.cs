@@ -12,9 +12,41 @@ namespace CallFromExcel.AddIn
     //   UInt64 slots[n], then UTF-16 chars to the end. Column-major, little-endian.
     //   Tags: 0 empty, 1 Double (slot = bits), 2 String (slot = offset | length << 32, in chars),
     //   3 Bool, 4 error (slot = code, e.g. 2042), 5 Int64 (Julia -> Excel only).
+    //
+    // A JuliaCall sends its function name and arguments as a call container (BuildCall), each
+    // part either in the text format or, for a range, a binary array:
+    //   "XLC1", UInt32 count, then per part: UInt32 kind (0 text, UTF-8; 1 binary array),
+    //   UInt32 0, Int64 length, the bytes, zero bytes up to a multiple of 8.
     public static class WireFormatBinary
     {
         private const byte TagEmpty = 0, TagDouble = 1, TagString = 2, TagBool = 3, TagError = 4, TagInt = 5;
+
+        // Whether JuliaCall uses the binary format (JuliaDiagSetWireFormat). Main thread only.
+        public static bool UseForJuliaCall;
+
+        // Thrown by Encode for a range holding an object handle, which this prototype sends
+        // in the text format instead.
+        public sealed class HandleInRangeException : NotSupportedException { }
+
+        public static byte[] BuildCall(byte[][] parts, bool[] isBinary)
+        {
+            long total = 8;
+            foreach (byte[] p in parts) total += 16 + Pad8L(p.Length);
+            var b = new byte[checked((int)total)];
+            b[0] = (byte)'X'; b[1] = (byte)'L'; b[2] = (byte)'C'; b[3] = (byte)'1';
+            WriteInt32(b, 4, parts.Length);
+            int pos = 8;
+            for (int i = 0; i < parts.Length; i++)
+            {
+                WriteInt32(b, pos, isBinary[i] ? 1 : 0);
+                WriteInt64(b, pos + 8, parts[i].Length);
+                Buffer.BlockCopy(parts[i], 0, b, pos + 16, parts[i].Length);
+                pos += 16 + (int)Pad8L(parts[i].Length);
+            }
+            return b;
+        }
+
+        private static long Pad8L(long n) { return (n + 7) & ~7L; }
 
         public static bool IsBinary(byte[] b)
         {
@@ -27,6 +59,12 @@ namespace CallFromExcel.AddIn
         // strings, Booleans, blanks (ExcelEmpty/ExcelMissing or null) and errors (ExcelError
         // or ExcelErrorValue). Anything else is an error in this prototype.
         public static byte[] Encode(object[,] a)
+        {
+            return Encode(a, false);
+        }
+
+        // checkHandles: throw HandleInRangeException for a string that is an object handle.
+        public static byte[] Encode(object[,] a, bool checkHandles)
         {
             int rows = a.GetLength(0), cols = a.GetLength(1);
             int n = checked(rows * cols);
@@ -46,6 +84,7 @@ namespace CallFromExcel.AddIn
                     }
                     else if (v is string)
                     {
+                        if (checkHandles && HandlePattern.TryGetKey((string)v, out string key)) throw new HandleInRangeException();
                         int len = ((string)v).Length;
                         if (nchars + len > uint.MaxValue) throw new NotSupportedException("Strings too long for the binary wire format");
                         tags[k] = TagString;
@@ -119,6 +158,14 @@ namespace CallFromExcel.AddIn
         // and ExcelErrorValue (mapped to Excel-DNA errors later, as for the text format).
         public static object Decode(byte[] b)
         {
+            return Decode(b, 0, null, null);
+        }
+
+        // For JuliaCall: stringLengthLimit as WireFormatDecode.Decode's; errors become
+        // mapError(code) instead of ExcelErrorValue, and empty elements empty instead of null,
+        // so the result needs no second pass to become Excel-DNA's values.
+        public static object Decode(byte[] b, int stringLengthLimit, Func<int, object> mapError, object empty)
+        {
             if (!IsBinary(b)) throw new FormatException("Not in the binary wire format");
             int rank = BitConverter.ToInt32(b, 4);
             if (rank < 1 || rank > 2) throw new FormatException("Binary wire format: a worksheet takes rank 1 or 2, not " + rank);
@@ -166,12 +213,19 @@ namespace CallFromExcel.AddIn
                         case TagString:
                             long off = (long)((ulong)slot & 0xFFFFFFFFUL), len = (long)((ulong)slot >> 32);
                             if (off + len > nchars) throw new FormatException("Binary wire format: string out of range");
+                            if (stringLengthLimit > 0 && len >= stringLengthLimit)
+                            {
+                                // As WireFormatDecode reports it.
+                                throw new InvalidOperationException(
+                                    "Data contains a string of length " + len.ToString("#,###", System.Globalization.CultureInfo.InvariantCulture) +
+                                    ", too long to be returned to an Excel worksheet, for which the limit is 32,767");
+                            }
                             o[i, j] = new string(chars, (int)off, (int)len);
                             break;
                         case TagBool: o[i, j] = slot != 0; break;
-                        case TagError: o[i, j] = new ExcelErrorValue((int)slot); break;
+                        case TagError: o[i, j] = mapError != null ? mapError((int)slot) : new ExcelErrorValue((int)slot); break;
                         case TagInt: o[i, j] = (double)slot; break;
-                        default: o[i, j] = null; break;      // empty
+                        default: o[i, j] = empty; break;
                     }
                 }
             }

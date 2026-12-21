@@ -2,7 +2,8 @@
 # by diagnostic functions (dotnet-addin\CallFromExcel.AddIn\src\JuliaCallDiag.cs).
 #
 #   .\bench\Run-ExcelBench.ps1 [-Rows 1000000] [-Cols 10] [-Runs 3] [-Function identity]
-#                              [-Payloads doubles,table,text,text_unicode] [-Dir <folder>]
+#                              [-Payloads doubles,table,text,text_unicode] [-Formats text,binary]
+#                              [-Dir <folder>]
 #
 # For each payload, a rows x cols range of values is built on a sheet (by formulas, then converted to
 # values), and each of these formulas is entered in an empty sheet and timed by Range.Calculate():
@@ -14,14 +15,15 @@
 #   echo      =JuliaDiagEcho(range)           input + output conversion + spill, no encoding, no Julia
 #   replay    =JuliaDiagReplay()              Excel-DNA's object[,] -> XLOPER conversion + spill, no
 #                                             input (the array is kept beforehand by JuliaDiagStore)
-#   diag      =JuliaCallDiagTimed(f, range)   input + JuliaCall's encode/HTTP/decode, which it reports
+#   diag_<format>       (one per -Formats entry: JuliaDiagSetWireFormat picks the wire format)
+#             =JuliaCallDiagTimed(f, range)   input + JuliaCall's encode/HTTP/decode, which it reports
 #                                             (encode, http, decode); no output conversion or spill
-#   juliacall =JuliaCall(f, range)            the real thing
+#   juliacall_<format>  =JuliaCall(f, range)  the real thing
 # Derived:
 #   read    = ref - seq      Excel reading the source cells (exact for numbers)
 #   dna_out = replay - seq   Excel-DNA's output conversion (exact for numbers; for text an
 #                            overestimate, as a spill of strings costs Excel more than one of numbers)
-#   ours    = juliacall - input - replay   encode + HTTP (incl. Julia) + decode
+#   ours_<format> = juliacall_<format> - input - replay   encode + HTTP (incl. Julia) + decode
 # Times are medians of -Runs runs after the first calculation (on entry), which is not counted.
 #
 # Uses the add-in in dotnet-addin\dist (build the add-in in Release first) and the Julia code of
@@ -34,6 +36,7 @@ param(
     [int]$Runs = 3,
     [string]$Function = "identity",
     [string[]]$Payloads = @("doubles", "table", "text", "text_unicode"),
+    [string[]]$Formats = @("text", "binary"),
     [string]$Dir = (Join-Path $env:TEMP "CallFromExcelBench")
 )
 
@@ -95,7 +98,7 @@ function Measure-Formula($ws, [string]$formula, [int]$runs) {
     return [pscustomobject]@{ median = $sorted[[int][math]::Floor($sorted.Count / 2)]; values = $values; size = $size; text = $values[-1]; corner = $cornerValue }
 }
 
-function Get-Median([double[]]$v) { $s = $v | Sort-Object; return $s[[int][math]::Floor($s.Count / 2)] }
+function Get-Median([double[]]$v) { if (-not $v) { return $null }; $s = $v | Sort-Object; return $s[[int][math]::Floor($s.Count / 2)] }
 
 $excel = New-Object -ComObject Excel.Application
 $excelPid = [uint32]0
@@ -152,11 +155,20 @@ try {
             seq       = "=SEQUENCE($Rows,$Cols)"
             echo      = "=JuliaDiagEcho($ref)"
             replay    = "=JuliaDiagReplay()"
-            diag      = "=JuliaCallDiagTimed(""$Function"",$ref)"
-            juliacall = "=JuliaCall(""$Function"",$ref)"
         }
+        # diag and juliacall once per wire format, e.g. diag_text, juliacall_binary.
+        foreach ($f in $Formats) {
+            $tests["diag_$f"] = "=JuliaCallDiagTimed(""$Function"",$ref)"
+            $tests["juliacall_$f"] = "=JuliaCall(""$Function"",$ref)"
+        }
+        $bottomRight = Retry { $data.Range("$([char](64 + $Cols))$Rows").Value2 }
         foreach ($t in $tests.Keys) {
             Step "$t"
+            if ($t -match "_(\w+)$") {
+                $f = $matches[1]
+                $set = Retry { $excel.Evaluate("JuliaDiagSetWireFormat(""$f"")") }
+                if ($set -ne $f) { throw "JuliaDiagSetWireFormat(""$f"") returned $set" }
+            }
             if ($t -eq "replay") {
                 # Setup, not timed: JuliaDiagStore keeps the converted argument for JuliaDiagReplay.
                 $s = Retry { $out.Range("A1") }
@@ -166,20 +178,25 @@ try {
             $m = Measure-Formula $out $tests[$t] $Runs
             $row[$t] = [math]::Round($m.median, 1)
             Write-Host ("  {0,-10} {1,9:0.0} ms   {2,-12} {3}" -f $t, $m.median, $m.size, ($m.text -replace "^(.{60}).*", '$1...'))
-            if ($t -eq "diag") {
+            if ($t -like "diag_*" -and $m.text -notmatch "encode=") { throw "$t failed: $($m.text)" }
+            if ($t -like "diag_*") {
                 foreach ($part in "encode", "http", "decode") {
                     $ms = $m.values | ForEach-Object { if ($_ -match "$part=([0-9.]+)ms") { [double]$matches[1] } }
-                    $row["diag_$part"] = Get-Median $ms
+                    $row["$($t)_$part"] = Get-Median $ms
                 }
             }
-            if ($t -in "ref", "seq", "echo", "replay", "juliacall") {
+            if ($t -notlike "input" -and $t -notlike "diag_*") {
                 if ($m.size -ne "${Rows}x${Cols}") { throw "$t returned $($m.size) ($($m.text)), expected ${Rows}x${Cols}" }
-                if ($t -ne "seq" -and $m.corner -ne $corner) { throw "$t top-left is '$($m.corner)', expected '$corner'" }
+                if ($t -ne "seq") {
+                    if ($m.corner -ne $corner) { throw "$t top-left is '$($m.corner)', expected '$corner'" }
+                    $br = Retry { $out.Range("$([char](64 + $Cols))$Rows").Value2 }
+                    if ($br -ne $bottomRight) { throw "$t bottom-right is '$br', expected '$bottomRight'" }
+                }
             }
         }
         $row["read"] = [math]::Round($row.ref - $row.seq, 1)
         $row["dna_out"] = [math]::Round($row.replay - $row.seq, 1)
-        $row["ours"] = [math]::Round($row.juliacall - $row.input - $row.replay, 1)
+        foreach ($f in $Formats) { $row["ours_$f"] = [math]::Round($row["juliacall_$f"] - $row.input - $row.replay, 1) }
         # Let go of the array JuliaDiagStore kept.
         $s = Retry { $out.Range("A1") }
         Retry { [void]$out.Cells.Clear() }
@@ -197,17 +214,22 @@ try {
         $process = Get-Process -Id $excelPid -ErrorAction SilentlyContinue
         if ($process -and -not $process.WaitForExit(5000)) { Stop-Process -Id $excelPid -Force -ErrorAction SilentlyContinue }
     }
-    # The Julia launched above, and juliaup's julialauncher.exe that started it (its parent).
+    # The Julia launched above and the chain of julia/julialauncher processes that started it
+    # (juliaup's julialauncher.exe, sometimes with a julia.exe in between).
     if ($juliaPid) {
-        $launcher = (Get-CimInstance Win32_Process -Filter "ProcessId=$juliaPid" -ErrorAction SilentlyContinue).ParentProcessId
-        Stop-Process -Id $juliaPid -Force -ErrorAction SilentlyContinue
-        if ($launcher -and (Get-Process -Id $launcher -ErrorAction SilentlyContinue).ProcessName -eq "julialauncher") {
-            Stop-Process -Id $launcher -Force -ErrorAction SilentlyContinue
+        $chain = @()
+        $id = $juliaPid
+        while ($id) {
+            $proc = Get-CimInstance Win32_Process -Filter "ProcessId=$id" -ErrorAction SilentlyContinue
+            if (-not $proc -or $proc.Name -notin "julia.exe", "julialauncher.exe") { break }
+            $chain += $id
+            $id = $proc.ParentProcessId
         }
+        foreach ($id in $chain) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
     }
 }
 
-Write-Host "`n--- Summary: median ms ($Runs runs; read = ref - seq, dna_out = replay - seq, ours = juliacall - input - replay) ---"
+Write-Host "`n--- Summary: median ms ($Runs runs; read = ref - seq, dna_out = replay - seq, ours_<format> = juliacall_<format> - input - replay) ---"
 $results | Format-Table -Property * -AutoSize | Out-String -Width 250 | Out-Host
 $stamp = Get-Date -Format "yyyyMMdd-HHmm"
 $csv = Join-Path $Dir "excel-results-$stamp-$env:COMPUTERNAME.csv"

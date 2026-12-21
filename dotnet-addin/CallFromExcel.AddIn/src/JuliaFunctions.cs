@@ -183,6 +183,10 @@ namespace CallFromExcel.AddIn
                     return "#Please call JuliaLaunch before calling JuliaEval or JuliaCall!";
                 }
 
+                if (WireFormatBinary.UseForJuliaCall && (endpoint == "/call" || endpoint == "/callkw"))
+                {
+                    return DecodeForWorksheet(JuliaHttpClient.PostBytes(BuildBinaryCall(juliaFunction, args), JuliaHttpClient.BinaryContentType, endpoint));
+                }
                 string payload = BuildCallPayload(juliaFunction, args);
                 string responseWire = JuliaHttpClient.Post(payload, endpoint);
                 return DecodeForWorksheet(responseWire);
@@ -205,7 +209,7 @@ namespace CallFromExcel.AddIn
 
         // One pass over the result: Julia's Excel errors become worksheet errors, and
         // nothing/missing an empty cell.
-        private static object DecodeForWorksheet(string responseWire)
+        internal static object DecodeForWorksheet(string responseWire)
         {
             string failure = WireFormatDecode.FailureMessage(responseWire);
             if (failure != null) return ErrorText(failure);
@@ -266,7 +270,41 @@ namespace CallFromExcel.AddIn
         //
         // mapHandles false sends string arguments as they are, even if they look like object
         // handles: for code to evaluate, which must reach Julia as text.
-        private static string BuildCallPayload(string juliaFunction, object[] args, bool mapHandles = true)
+        // The binary-format counterpart of DecodeForWorksheet(string) - PROTOTYPE. A binary reply
+        // is decoded straight to Excel-DNA's values; a text one (scalars, failures, anything Julia
+        // sent as text) as before.
+        internal static object DecodeForWorksheet(JuliaHttpClient.JuliaReply reply)
+        {
+            if (reply.Binary == null) return DecodeForWorksheet(reply.Text);
+            return WireFormatBinary.Decode(reply.Binary, StringLengthLimit, MapToExcelDnaError, ExcelEmpty.Value);
+        }
+
+        // The binary-format counterpart of BuildCallPayload - PROTOTYPE: a call container whose
+        // parts are the function name and each argument, a range as a binary array and anything
+        // else (or a range holding an object handle) in the text format.
+        internal static byte[] BuildBinaryCall(string juliaFunction, object[] args)
+        {
+            var parts = new byte[1 + args.Length][];
+            var isBinary = new bool[parts.Length];
+            parts[0] = Encoding.UTF8.GetBytes(WireFormatEncode.Encode(juliaFunction));
+            for (int i = 0; i < args.Length; i++)
+            {
+                if (args[i] is object[,] range)
+                {
+                    try
+                    {
+                        parts[i + 1] = WireFormatBinary.Encode(range, checkHandles: true);
+                        isBinary[i + 1] = true;
+                        continue;
+                    }
+                    catch (WireFormatBinary.HandleInRangeException) { }
+                }
+                parts[i + 1] = Encoding.UTF8.GetBytes(WireFormatEncode.Encode(FromExcelDna(args[i])));
+            }
+            return WireFormatBinary.BuildCall(parts, isBinary);
+        }
+
+        internal static string BuildCallPayload(string juliaFunction, object[] args, bool mapHandles = true)
         {
             string fnEncoded = WireFormatEncode.Encode(juliaFunction);
             var encoded = new string[1 + args.Length];

@@ -18,7 +18,8 @@ Each element is a one-byte tag and an 8-byte slot:
 
   tag  type                slot
   0    empty (missing)     0
-  1    Float64             its bits (any value, including NaN and Inf)
+  1    Float64             its bits (encode_binary sends NaN as #N/A and Inf as #NUM!, as
+                           encode_for_xl does; a decoder accepts any bits)
   2    String              low 32 bits: offset into chars (in code units, 0-based); high 32: length
   3    Bool                0 or 1
   4    ExcelError          the error code, e.g. 2042 for #N/A
@@ -26,6 +27,16 @@ Each element is a one-byte tag and an 8-byte slot:
 
 Offsets as well as lengths, so that a decoder can start anywhere (threads), and the slots of an
 all-Float64 array are exactly that array's memory.
+
+A JuliaCall in this format (the add-in's JuliaDiagSetWireFormat("binary")) POSTs a call container
+to /call or /callkw: its parts are the function name and each argument, a range as a binary array
+and anything else in the text format:
+
+  "XLC1", UInt32 count, then per part: UInt32 kind (0 text, UTF-8; 1 binary array), UInt32 0,
+  Int64 length, the bytes, zero bytes up to a multiple of 8.
+
+The reply is a binary array (Content-Type application/octet-stream) when the result is a non-empty
+array of rank 1 or 2 that encode_binary can encode, and in the text format otherwise.
 =#
 
 const BIN_TAG_EMPTY = 0x00
@@ -47,26 +58,74 @@ Decode an array in the binary wire format (see the top of binary.jl). Returns `A
 when every element is a Float64, another typed array when every element has the same type,
 otherwise `Array{Any}`; empty cells decode to `missing`, as with `decode_from_xl`.
 """
-function decode_binary(b::Vector{UInt8})
-    is_binary_wire(b) || throw(ArgumentError("not in the binary wire format"))
+decode_binary(b::Vector{UInt8}) = decode_binary(b, 0, length(b))
+
+# The array in b[start+1:start+len], with start a multiple of 8 (so the slots are aligned).
+function decode_binary(b::Vector{UInt8}, start::Int, len::Int)
+    (0 <= start && start + len <= length(b)) || throw(ArgumentError("binary wire format: part out of range"))
+    is_binary_wire(view(b, start+1:start+len)) || throw(ArgumentError("not in the binary wire format"))
     GC.@preserve b begin
-        p = pointer(b)
+        p = pointer(b, start + 1)
         rank = Int(unsafe_load(Ptr{UInt32}(p + 4)))
         1 <= rank <= 9 || throw(ArgumentError("binary wire format: rank $rank"))
-        length(b) >= 8 + 8rank || throw(ArgumentError("binary wire format: truncated header"))
+        len >= 8 + 8rank || throw(ArgumentError("binary wire format: truncated header"))
         dims = ntuple(d -> Int(unsafe_load(Ptr{Int64}(p + 8d))), rank)
         n = prod(dims)
         t = 8 + 8rank
         s = t + _pad8(n)
         c = s + 8n
-        (length(b) >= c && iseven(length(b) - c)) ||
-            throw(ArgumentError("binary wire format: length $(length(b)) does not match dims $dims"))
+        (len >= c && iseven(len - c)) ||
+            throw(ArgumentError("binary wire format: length $len does not match dims $dims"))
         # Views of b's memory, no copies; everything built from them is copied out before returning.
         tags = unsafe_wrap(Array, p + t, n)
         slots = unsafe_wrap(Array, Ptr{UInt64}(p + s), n)
-        chars = unsafe_wrap(Array, Ptr{UInt16}(p + c), (length(b) - c) >> 1)
+        chars = unsafe_wrap(Array, Ptr{UInt16}(p + c), (len - c) >> 1)
         _decode_binary(tags, slots, chars, dims)
     end
+end
+
+is_call_container(b::AbstractVector{UInt8}) =
+    length(b) >= 8 && b[1] == UInt8('X') && b[2] == UInt8('L') && b[3] == UInt8('C') && b[4] == UInt8('1')
+
+"""
+    decode_call_container(b::Vector{UInt8}) -> Vector{Any}
+
+The function name and arguments of a JuliaCall in the binary format (see the top of binary.jl):
+the same vector `decode_from_xl` gives for a text-format call.
+"""
+function decode_call_container(b::Vector{UInt8})
+    is_call_container(b) || throw(ArgumentError("not a binary call container"))
+    count = Int(GC.@preserve b unsafe_load(Ptr{UInt32}(pointer(b, 5))))
+    parts = Vector{Any}(undef, count)
+    pos = 8
+    for i in 1:count
+        pos + 16 <= length(b) || throw(ArgumentError("binary call container: truncated"))
+        kind, len = GC.@preserve b (unsafe_load(Ptr{UInt32}(pointer(b, pos + 1))), Int(unsafe_load(Ptr{Int64}(pointer(b, pos + 9)))))
+        start = pos + 16
+        (len >= 0 && start + len <= length(b)) || throw(ArgumentError("binary call container: part $i out of range"))
+        parts[i] = kind == 1 ? decode_binary(b, start, len) :
+                   kind == 0 ? decode_from_xl(String(b[start+1:start+len])) :
+                   throw(ArgumentError("binary call container: part kind $kind"))
+        pos = start + _pad8(len)
+    end
+    parts
+end
+
+"""
+    encode_result_binary(x) -> Union{Vector{UInt8},String}
+
+The reply to a binary-format JuliaCall: `encode_binary(x)` for a non-empty array of rank 1 or 2
+whose elements it can encode, otherwise the text format (`_encode_result_for_xl`).
+"""
+function encode_result_binary(x)
+    if x isa AbstractArray && ndims(x) in (1, 2) && !isempty(x)
+        try
+            return encode_binary(x)
+        catch e
+            e isa ArgumentError || rethrow()
+        end
+    end
+    _encode_result_for_xl(x)
 end
 
 function _decode_binary(tags::Vector{UInt8}, slots::Vector{UInt64}, chars::Vector{UInt16}, dims::NTuple{N,Int}) where {N}
@@ -132,7 +191,7 @@ function encode_binary(x::AbstractArray)
     N = ndims(x)
     1 <= N <= 9 || throw(ArgumentError("binary wire format: rank $N"))
     n = length(x)
-    if x isa Array{Float64}
+    if x isa Array{Float64} && all(isfinite, x)
         b = _bin_alloc(size(x), 0)
         t, s, _ = _bin_offsets(N, n)
         GC.@preserve b x begin
@@ -182,7 +241,7 @@ end
 # (tag, slot) of one element; a string's code units are appended to chars.
 @inline function _bin_element!(chars::Vector{UInt16}, v)
     if v isa Float64
-        (BIN_TAG_DOUBLE, reinterpret(UInt64, v))
+        isfinite(v) ? (BIN_TAG_DOUBLE, reinterpret(UInt64, v)) : _bin_nonfinite(v)
     elseif v isa AbstractString
         off = length(chars)
         _append_utf16!(chars, v)
@@ -198,11 +257,15 @@ end
     elseif v isa Int64
         (BIN_TAG_INT, reinterpret(UInt64, v))
     elseif v isa Real
-        (BIN_TAG_DOUBLE, reinterpret(UInt64, Float64(v)))
+        f = Float64(v)
+        isfinite(f) ? (BIN_TAG_DOUBLE, reinterpret(UInt64, f)) : _bin_nonfinite(f)
     else
         throw(ArgumentError("binary wire format prototype: cannot encode a $(typeof(v))"))
     end
 end
+
+# As encode_for_xl(::Float64): Inf is #NUM!, NaN #N/A.
+_bin_nonfinite(f::Float64) = (BIN_TAG_ERROR, UInt64(isnan(f) ? 2042 : 2036))
 
 # Appends s as UTF-16; invalid characters become U+FFFD, as encode_for_xl's xl_valid does.
 function _append_utf16!(chars::Vector{UInt16}, s::AbstractString)

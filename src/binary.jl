@@ -1,7 +1,7 @@
 #=
-Binary wire format - PROTOTYPE (experimental branch). Not yet used by the HTTP server or the
-add-in; benchmarked against the text format by bench/codec_bench.jl. Mirrored by the add-in's
-WireFormatBinary.cs.
+Binary wire format - PROTOTYPE (experimental branch). Used by JuliaCall when the add-in is switched to it
+(JuliaDiagSetWireFormat), and benchmarked against the text format by bench/codec_bench.jl and
+bench/Run-ExcelBench.ps1. Mirrored by the add-in's WireFormatBinary.cs.
 
 An array of rank 1 to 9, column-major, all integers little-endian:
 
@@ -128,6 +128,24 @@ function encode_result_binary(x)
     _encode_result_for_xl(x)
 end
 
+# Threading: an array of n elements is split into _bin_nchunks(n) contiguous ranges of linear
+# indices, one task each (_bin_tforeach). One range, so no task, below _BIN_PAR_MIN elements or
+# with one thread. The format makes this possible: every element's slot, including a string's
+# offset into chars, can be read or written without looking at any other element.
+const _BIN_PAR_MIN = 100_000
+_bin_nchunks(n::Int) = n < _BIN_PAR_MIN ? 1 : clamp(cld(n, 50_000), 1, Threads.nthreads())
+_bin_chunk(n::Int, nc::Int, c::Int) = (div((c - 1) * n, nc) + 1):div(c * n, nc)
+
+# f(c, range) for each chunk c of the nc chunks of 1:n, in parallel when nc > 1. A failure in a chunk
+# surfaces as a CompositeException; encode_binary avoids that for unencodable elements (see there).
+function _bin_tforeach(f, nc::Int, n::Int)
+    nc == 1 && return (f(1, 1:n); nothing)
+    @sync for c in 1:nc
+        Threads.@spawn f(c, _bin_chunk(n, nc, c))
+    end
+    nothing
+end
+
 function _decode_binary(tags::Vector{UInt8}, slots::Vector{UInt64}, chars::Vector{UInt16}, dims::NTuple{N,Int}) where {N}
     n = length(tags)
     counts = zeros(Int, 6)
@@ -141,21 +159,25 @@ function _decode_binary(tags::Vector{UInt8}, slots::Vector{UInt64}, chars::Vecto
         return out
     elseif counts[BIN_TAG_STRING+1] == n
         out = Array{String,N}(undef, dims)
-        @inbounds for i in 1:n
-            out[i] = _bin_string(chars, slots[i])
+        _bin_tforeach(_bin_nchunks(n), n) do _, r
+            @inbounds for i in r
+                out[i] = _bin_string(chars, slots[i])
+            end
         end
         return out
     end
     out = Array{Any,N}(undef, dims)
-    @inbounds for i in 1:n
-        tg = tags[i]
-        v = slots[i]
-        out[i] = tg == BIN_TAG_DOUBLE ? reinterpret(Float64, v) :
-                 tg == BIN_TAG_STRING ? _bin_string(chars, v) :
-                 tg == BIN_TAG_EMPTY ? missing :
-                 tg == BIN_TAG_BOOL ? (v != 0) :
-                 tg == BIN_TAG_ERROR ? ExcelError(Int(v % Int64)) :
-                 reinterpret(Int64, v)
+    _bin_tforeach(_bin_nchunks(n), n) do _, r
+        @inbounds for i in r
+            tg = tags[i]
+            v = slots[i]
+            out[i] = tg == BIN_TAG_DOUBLE ? reinterpret(Float64, v) :
+                     tg == BIN_TAG_STRING ? _bin_string(chars, v) :
+                     tg == BIN_TAG_EMPTY ? missing :
+                     tg == BIN_TAG_BOOL ? (v != 0) :
+                     tg == BIN_TAG_ERROR ? ExcelError(Int(v % Int64)) :
+                     reinterpret(Int64, v)
+        end
     end
     # All the same type, but not Float64 or String (e.g. all Bool): as _maybe_typed would.
     any(==(n), counts) ? _maybe_typed(out) : out
@@ -200,21 +222,55 @@ function encode_binary(x::AbstractArray)
         end
         return b
     end
+    xs = IndexStyle(x) isa IndexLinear ? x : collect(x)   # x[i] by linear index, cheaply
     tags = Vector{UInt8}(undef, n)
     slots = Vector{UInt64}(undef, n)
-    chars = UInt16[]
-    for (i, v) in enumerate(x)
-        tags[i], slots[i] = _bin_element!(chars, v)
+    # Pass 1, per chunk: tags and slots, with each string's offset counted from the start of
+    # its chunk's own chars. An element that can't be encoded stops its chunk and is reported
+    # here, after the tasks, as a plain ArgumentError (encode_result_binary falls back to text).
+    nc = _bin_nchunks(n)
+    chunk_chars = [UInt16[] for _ in 1:nc]
+    bad = Vector{Any}(nothing, nc)
+    _bin_tforeach(nc, n) do c, r
+        chars = chunk_chars[c]
+        @inbounds for i in r
+            v = xs[i]
+            tg, sl = _bin_element!(chars, v)
+            if tg == _BIN_BAD
+                bad[c] = typeof(v)
+                return
+            end
+            tags[i] = tg
+            slots[i] = sl
+        end
     end
-    b = _bin_alloc(size(x), length(chars))
-    t, s, c = _bin_offsets(N, n)
-    GC.@preserve b tags slots chars begin
-        unsafe_copyto!(pointer(b, t + 1), pointer(tags), n)
-        unsafe_copyto!(Ptr{UInt64}(pointer(b, s + 1)), pointer(slots), n)
-        unsafe_copyto!(Ptr{UInt16}(pointer(b, c + 1)), pointer(chars), length(chars))
+    for T in bad
+        T === nothing || throw(ArgumentError("binary wire format prototype: cannot encode a $T"))
+    end
+    # Pass 2: each chunk's strings start where the previous chunks' end.
+    bases = cumsum([0; length.(chunk_chars)])
+    nchars = bases[end]
+    nchars <= typemax(UInt32) || throw(ArgumentError("binary wire format: strings too long"))
+    b = _bin_alloc(size(x), nchars)
+    t, s, cpos = _bin_offsets(N, n)
+    _bin_tforeach(nc, n) do c, r
+        base = UInt64(bases[c])
+        if base != 0
+            @inbounds for i in r
+                tags[i] == BIN_TAG_STRING && (slots[i] += base)
+            end
+        end
+        chars = chunk_chars[c]
+        GC.@preserve b tags slots chars begin
+            unsafe_copyto!(pointer(b, t + first(r)), pointer(tags, first(r)), length(r))
+            unsafe_copyto!(Ptr{UInt64}(pointer(b, s + 1)) + 8 * (first(r) - 1), pointer(slots, first(r)), length(r))
+            unsafe_copyto!(Ptr{UInt16}(pointer(b, cpos + 1)) + 2 * bases[c], pointer(chars), length(chars))
+        end
     end
     b
 end
+
+const _BIN_BAD = 0xff   # _bin_element!'s tag for an element it can't encode
 
 # Byte offsets (0-based) of the tags, slots and chars of an array of rank N with n elements.
 _bin_offsets(N, n) = (t = 8 + 8N; s = t + _pad8(n); (t, s, s + 8n))
@@ -238,7 +294,9 @@ function _bin_alloc(dims, nchars)
     b
 end
 
-# (tag, slot) of one element; a string's code units are appended to chars.
+# (tag, slot) of one element - (_BIN_BAD, 0) if it can't be encoded; a string's code units are
+# appended to chars, and its slot holds its offset into chars (checked by encode_binary to fit
+# 32 bits once all chunks' chars are added up).
 @inline function _bin_element!(chars::Vector{UInt16}, v)
     if v isa Float64
         isfinite(v) ? (BIN_TAG_DOUBLE, reinterpret(UInt64, v)) : _bin_nonfinite(v)
@@ -246,7 +304,7 @@ end
         off = length(chars)
         _append_utf16!(chars, v)
         len = length(chars) - off
-        (off + len <= typemax(UInt32)) || throw(ArgumentError("binary wire format: strings too long"))
+        len <= typemax(UInt32) || return (_BIN_BAD, UInt64(0))
         (BIN_TAG_STRING, UInt64(off) | (UInt64(len) << 32))
     elseif v isa Bool
         (BIN_TAG_BOOL, UInt64(v))
@@ -260,7 +318,7 @@ end
         f = Float64(v)
         isfinite(f) ? (BIN_TAG_DOUBLE, reinterpret(UInt64, f)) : _bin_nonfinite(f)
     else
-        throw(ArgumentError("binary wire format prototype: cannot encode a $(typeof(v))"))
+        (_BIN_BAD, UInt64(0))
     end
 end
 

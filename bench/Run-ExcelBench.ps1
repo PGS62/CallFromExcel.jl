@@ -17,7 +17,9 @@
 #                                             input (the array is kept beforehand by JuliaDiagStore)
 #   diag_<format>       (one per -Formats entry: JuliaDiagSetWireFormat picks the wire format)
 #             =JuliaCallDiagTimed(f, range)   input + JuliaCall's encode/HTTP/decode, which it reports
-#                                             (encode, http, decode); no output conversion or spill
+#                                             (encode, http, decode), then Julia's own timing (_jl_body,
+#                                             _jl_decode, _jl_call, _jl_encode, _jl_gc, _jl_handler) and
+#                                             _transfer = http - handler; no output conversion or spill
 #   juliacall_<format>  =JuliaCall(f, range)  the real thing
 # Derived:
 #   read    = ref - seq      Excel reading the source cells (exact for numbers)
@@ -41,6 +43,10 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+$scriptStart = Get-Date
+# Via powershell -File, -Payloads a,b arrives as one string "a,b".
+$Payloads = @($Payloads | ForEach-Object { $_ -split "," })
+$Formats = @($Formats | ForEach-Object { $_ -split "," })
 if ($Cols -gt 26) { throw "-Cols must be at most 26" }
 $repo = Split-Path $PSScriptRoot -Parent
 $xll = Join-Path $repo "dotnet-addin\dist\CallFromExcel.AddIn64-packed.xll"
@@ -48,6 +54,11 @@ if (-not (Test-Path $xll)) { throw "Add-in not found: $xll" }
 New-Item -ItemType Directory -Force $Dir | Out-Null
 
 Add-Type -Namespace Win32 -Name User32 -MemberDefinition '[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr hWnd, out uint processId);'
+# Keep the PC from sleeping while this runs (a run takes 20+ minutes; an idle sleep once froze one
+# for an hour). Only for this process, and only while it runs: no power setting is changed.
+Add-Type -Namespace Win32 -Name Power -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint esFlags);'
+[void][Win32.Power]::SetThreadExecutionState([uint32]"0x80000001")   # ES_CONTINUOUS | ES_SYSTEM_REQUIRED
+$failed = $true
 
 # Excel rejects COM calls while busy (RPC_E_CALL_REJECTED, RPC_E_SERVERCALL_RETRYLATER): retry.
 function Retry([scriptblock]$Call) {
@@ -184,6 +195,16 @@ try {
                     $ms = $m.values | ForEach-Object { if ($_ -match "$part=([0-9.]+)ms") { [double]$matches[1] } }
                     $row["$($t)_$part"] = Get-Median $ms
                 }
+                # Julia's own timing of the request (X-CallFromExcel-Timing), after "julia:".
+                foreach ($part in "body", "decode", "call", "encode", "gc", "handler") {
+                    $ms = $m.values | ForEach-Object { if ($_ -match "julia:.*\b$part=([0-9.]+)") { [double]$matches[1] } }
+                    $row["$($t)_jl_$part"] = Get-Median $ms
+                }
+                # HTTP time not spent in Julia's handler: transfer both ways + HTTP.jl's own work.
+                $tr = $m.values | ForEach-Object {
+                    if ($_ -match "http=([0-9.]+)ms" ) { $h = [double]$matches[1]; if ($_ -match "handler=([0-9.]+)") { $h - [double]$matches[1] } }
+                }
+                $row["$($t)_transfer"] = Get-Median $tr
             }
             if ($t -notlike "input" -and $t -notlike "diag_*") {
                 if ($m.size -ne "${Rows}x${Cols}") { throw "$t returned $($m.size) ($($m.text)), expected ${Rows}x${Cols}" }
@@ -205,6 +226,7 @@ try {
         Retry { [void]$out.Cells.Clear() }
         Retry { [void]$data.Delete() }
     }
+    $failed = $false
 } finally {
     try { $excel.Quit() } catch {}
     [System.Runtime.InteropServices.Marshal]::ReleaseComObject($excel) | Out-Null
@@ -214,19 +236,25 @@ try {
         $process = Get-Process -Id $excelPid -ErrorAction SilentlyContinue
         if ($process -and -not $process.WaitForExit(5000)) { Stop-Process -Id $excelPid -Force -ErrorAction SilentlyContinue }
     }
-    # The Julia launched above and the chain of julia/julialauncher processes that started it
-    # (juliaup's julialauncher.exe, sometimes with a julia.exe in between).
-    if ($juliaPid) {
-        $chain = @()
-        $id = $juliaPid
-        while ($id) {
-            $proc = Get-CimInstance Win32_Process -Filter "ProcessId=$id" -ErrorAction SilentlyContinue
-            if (-not $proc -or $proc.Name -notin "julia.exe", "julialauncher.exe") { break }
-            $chain += $id
-            $id = $proc.ParentProcessId
-        }
-        foreach ($id in $chain) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
+    # After a failure, say whether Julia was still running, and leave it so its window shows why.
+    $juliaRoots = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+        $_.CreationDate -ge $scriptStart -and $_.CommandLine -match "@CallFromExcel[\\/]+StartUp_" })
+    if ($failed) {
+        Write-Host ("Failed. Julia processes from this run still running: " + $(if ($juliaRoots) { "yes (left running: see its window)" } else { "none" }))
+        $juliaRoots = @()
     }
+    # The Julia that JuliaLaunch started: every process created since this script started whose
+    # command line runs JuliaLaunch's startup script (StartUp_<n>.jl - with juliaup, its
+    # julialauncher.exe), and their child processes. (Julia's own getpid(), via JuliaEval, was
+    # not always the process left running.)
+    $roots = $juliaRoots
+    $all = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)
+    $doomed = @($roots | ForEach-Object { $_.ProcessId })
+    do {
+        $more = @($all | Where-Object { $_.ParentProcessId -in $doomed -and $_.ProcessId -notin $doomed -and $_.CreationDate -ge $scriptStart } | ForEach-Object { $_.ProcessId })
+        $doomed += $more
+    } while ($more.Count -gt 0)
+    foreach ($id in $doomed) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
 }
 
 Write-Host "`n--- Summary: median ms ($Runs runs; read = ref - seq, dna_out = replay - seq, ours_<format> = juliacall_<format> - input - replay) ---"

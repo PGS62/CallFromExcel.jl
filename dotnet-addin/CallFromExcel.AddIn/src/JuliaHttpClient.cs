@@ -53,6 +53,11 @@ namespace CallFromExcel.AddIn
         public static string LastHandleCount { get; private set; }
         private const string HandlesHeader = "X-CallFromExcel-Handles";
 
+        // Julia's own timing of the last Post (body conversion, decode, call, encode, GC, total in
+        // ms - see _call_timing in comms.jl), or null. For JuliaCallDiagTimed.
+        public static string LastTiming { get; private set; }
+        private const string TimingHeader = "X-CallFromExcel-Timing";
+
         private static readonly object PoolLock = new object();
         private static readonly Stack<Connection> Pool = new Stack<Connection>();
 
@@ -79,6 +84,7 @@ namespace CallFromExcel.AddIn
         {
             LastExposedVersion = null;
             LastHandleCount = null;
+            LastTiming = null;
             int port = JuliaPort.GetJuliaPort();
             JuliaPort.CheckVersion(port);
             if (TryPost(port, path, body, contentType, out JuliaReply result))
@@ -219,6 +225,7 @@ namespace CallFromExcel.AddIn
             result = new JuliaReply { Text = response.Body, Binary = response.BinaryBody };
             LastExposedVersion = response.Exposed;
             LastHandleCount = response.Handles;
+            LastTiming = response.Timing;
             return true;
         }
 
@@ -263,6 +270,7 @@ namespace CallFromExcel.AddIn
             public string ServerToken = "";
             public string Exposed;
             public string Handles;
+            public string Timing;
         }
 
         private sealed class Connection : IDisposable
@@ -376,6 +384,8 @@ namespace CallFromExcel.AddIn
                         response.Exposed = value;
                     else if (name.Equals(HandlesHeader, StringComparison.OrdinalIgnoreCase))
                         response.Handles = value;
+                    else if (name.Equals(TimingHeader, StringComparison.OrdinalIgnoreCase))
+                        response.Timing = value;
                 }
 
                 var leftover = new MemoryStream(_buffer, headerEnd + 4, filled - headerEnd - 4, false);

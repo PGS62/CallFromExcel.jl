@@ -520,11 +520,13 @@ function srv_call_inner(payload::Union{String,Vector{UInt8}}; named_args::Bool=f
     binary = payload isa Vector{UInt8}
     # Decoded first, so that the add-in's own calls can be told apart before anything is
     # recorded; a payload that can't be decoded fails below, as any other call would.
+    t_start = _timing_now()
     decoded = try
         binary ? decode_call_container(payload) : decode_from_xl(payload)
     catch e
         _DecodeFailure(e)
     end
+    t_decoded = _timing_now()
     if !named_args && decoded isa AbstractVector && !isempty(decoded) && first(decoded) in _ADDIN_CALLS
         return _srv_addin_call(decoded)
     end
@@ -593,9 +595,22 @@ function srv_call_inner(payload::Union{String,Vector{UInt8}}; named_args::Bool=f
         end
         println("")
     end
-    success ? Base.invokelatest(binary ? encode_result_binary : _encode_result_for_xl, last_answer) :
-              _encode_failure(last_answer)
+    t_called = _timing_now()
+    reply = success ? Base.invokelatest(binary ? encode_result_binary : _encode_result_for_xl, last_answer) :
+                      _encode_failure(last_answer)
+    t_encoded = _timing_now()
+    _call_timing[] = string("decode=", _timing_ms(t_start, t_decoded), " call=", _timing_ms(t_decoded, t_called),
+        " encode=", _timing_ms(t_called, t_encoded), " gc=", _timing_gc_ms(t_start, t_encoded))
+    reply
 end
+
+# Server-side timing of a call, sent back in the X-CallFromExcel-Timing header (_text_response):
+# for performance work (bench/Run-ExcelBench.ps1, through the add-in's JuliaCallDiagTimed).
+# srv_call_inner sets _call_timing; the request handler adds its own body conversion and total.
+const _call_timing = Ref("")
+_timing_now() = (time_ns(), Base.gc_time_ns())
+_timing_ms(a, b) = string(round((b[1] - a[1]) / 1e6; digits=1))
+_timing_gc_ms(a, b) = string(round((b[2] - a[2]) / 1e6; digits=1))
 
 """
     answer_again()
@@ -657,9 +672,12 @@ function start_server(start::Int=2700)
                 # alive and serving it, without disturbing last_question/last_answer.
                 req.target == "/ping" && return _text_response("CallFromExcel")
 
+                t_received = _timing_now()
+                _call_timing[] = ""
                 # A call container in the binary wire format (binary.jl, PROTOTYPE) stays bytes.
                 bytes = _body_bytes(req.body)
                 body = req.target in ("/call", "/callkw") && is_call_container(bytes) ? bytes : String(req.body)
+                t_body = _timing_now()
                 # No default endpoint: the add-in always names one, so anything else is a bug worth
                 # reporting rather than guessing.
                 # invokelatest: so a request sees functions defined by earlier requests. HTTP.jl 2
@@ -675,7 +693,9 @@ function start_server(start::Int=2700)
                              req.target == "/callkw" ? Base.invokelatest(srv_call_inner, body; named_args=true) :
                              return HTTP.Response(404, ["X-CallFromExcel-Server" => server_token[]],
                                                   "Unknown CallFromExcel endpoint $(req.target)")
-                    result isa Vector{UInt8} ? _binary_response(result) : _text_response(result)
+                    timing = string("body=", _timing_ms(t_received, t_body), " ", _call_timing[],
+                                    " handler=", _timing_ms(t_received, _timing_now()))
+                    result isa Vector{UInt8} ? _binary_response(result, timing) : _text_response(result, timing)
                 catch e
                     HTTP.Response(500, ["X-CallFromExcel-Server" => server_token[]], sprint(showerror, e))
                 end
@@ -783,9 +803,10 @@ end
 # functions after a JuliaEval or JuliaInclude only when it changed, without asking; and
 # X-CallFromExcel-Handles the number of objects stored for handles, which the add-in's log of
 # handle events (JuliaHandleInfo("events")) shows after each create and release.
-_text_response(s::String) = HTTP.Response(200, ["Content-Type" => "text/plain; charset=utf-8",
+_text_response(s::String, timing::String="") = HTTP.Response(200, ["Content-Type" => "text/plain; charset=utf-8",
     "Content-Length" => string(ncodeunits(s)), "X-CallFromExcel-Server" => server_token[],
-    "X-CallFromExcel-Exposed" => exposed_version(), "X-CallFromExcel-Handles" => string(handle_count())], s)
+    "X-CallFromExcel-Exposed" => exposed_version(), "X-CallFromExcel-Handles" => string(handle_count()),
+    "X-CallFromExcel-Timing" => timing], s)
 
 # A request's body as bytes: HTTP.jl 1 gives a Vector{UInt8}, HTTP.jl 2 a BytesBody holding one.
 _body_bytes(b::Vector{UInt8}) = b
@@ -793,9 +814,10 @@ _body_bytes(b::AbstractVector{UInt8}) = Vector{UInt8}(b)
 _body_bytes(b) = _body_bytes(b.data)
 
 # A reply in the binary wire format (binary.jl, PROTOTYPE), with the same headers.
-_binary_response(b::Vector{UInt8}) = HTTP.Response(200, ["Content-Type" => "application/octet-stream",
+_binary_response(b::Vector{UInt8}, timing::String="") = HTTP.Response(200, ["Content-Type" => "application/octet-stream",
     "Content-Length" => string(length(b)), "X-CallFromExcel-Server" => server_token[],
-    "X-CallFromExcel-Exposed" => exposed_version(), "X-CallFromExcel-Handles" => string(handle_count())], b)
+    "X-CallFromExcel-Exposed" => exposed_version(), "X-CallFromExcel-Handles" => string(handle_count()),
+    "X-CallFromExcel-Timing" => timing], b)
 
 """
     warm_up(port)

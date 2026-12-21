@@ -70,13 +70,17 @@ namespace CallFromExcel.AddIn
             int n = checked(rows * cols);
             var tags = new byte[n];
             var slots = new long[n];
-            long nchars = 0;
-            int k = 0;
-            for (int j = 0; j < cols; j++)          // column-major
+
+            // Pass 1, per chunk of elements (column-major order, k = i + j * rows): tags and
+            // slots, a string's offset counted from the start of its chunk's own chars.
+            int nc = Chunks(n);
+            var chunkChars = new long[nc];
+            ForEachChunk(nc, n, (ch, lo, hi) =>
             {
-                for (int i = 0; i < rows; i++, k++)
+                long local = 0;
+                for (int k = lo; k < hi; k++)
                 {
-                    object v = a[i, j];
+                    object v = a[k % rows, k / rows];
                     if (v is double)
                     {
                         tags[k] = TagDouble;
@@ -86,10 +90,9 @@ namespace CallFromExcel.AddIn
                     {
                         if (checkHandles && HandlePattern.TryGetKey((string)v, out string key)) throw new HandleInRangeException();
                         int len = ((string)v).Length;
-                        if (nchars + len > uint.MaxValue) throw new NotSupportedException("Strings too long for the binary wire format");
                         tags[k] = TagString;
-                        slots[k] = (long)((ulong)nchars | ((ulong)len << 32));
-                        nchars += len;
+                        slots[k] = local | ((long)len << 32);
+                        local += len;
                     }
                     else if (v is bool)
                     {
@@ -99,6 +102,7 @@ namespace CallFromExcel.AddIn
                     else if (v == null || v is ExcelEmpty || v is ExcelMissing)
                     {
                         tags[k] = TagEmpty;
+                        slots[k] = 0;
                     }
                     else if (v is ExcelError)
                     {
@@ -115,23 +119,59 @@ namespace CallFromExcel.AddIn
                         throw new NotSupportedException("Binary wire format prototype: cannot encode a " + v.GetType().Name);
                     }
                 }
-            }
+                chunkChars[ch] = local;
+            });
+
+            // Pass 2: each chunk's strings start where the previous chunks' end.
+            var bases = new long[nc];
+            long nchars = 0;
+            for (int ch = 0; ch < nc; ch++) { bases[ch] = nchars; nchars += chunkChars[ch]; }
+            if (nchars > uint.MaxValue) throw new NotSupportedException("Strings too long for the binary wire format");
 
             int t = 8 + 8 * 2, s = t + Pad8(n), c = s + 8 * n;
             var b = new byte[checked(c + 2 * nchars)];
             WriteHeader(b, rows, cols);
-            Buffer.BlockCopy(tags, 0, b, t, n);
-            Buffer.BlockCopy(slots, 0, b, s, 8 * n);
-            int pos = c;
-            for (int j = 0; j < cols; j++)
+            ForEachChunk(nc, n, (ch, lo, hi) =>
             {
-                for (int i = 0; i < rows; i++)
+                long baseChars = bases[ch];
+                int pos = checked((int)(c + 2 * baseChars));
+                for (int k = lo; k < hi; k++)
                 {
-                    var str = a[i, j] as string;
-                    if (str != null) pos += Encoding.Unicode.GetBytes(str, 0, str.Length, b, pos);
+                    if (tags[k] != TagString) continue;
+                    if (baseChars != 0) slots[k] += baseChars;
+                    var str = (string)a[k % rows, k / rows];
+                    pos += Encoding.Unicode.GetBytes(str, 0, str.Length, b, pos);
                 }
-            }
+                Buffer.BlockCopy(tags, lo, b, t + lo, hi - lo);
+                Buffer.BlockCopy(slots, 8 * lo, b, s + 8 * lo, 8 * (hi - lo));
+            });
             return b;
+        }
+
+        // Threading: n elements are split into Chunks(n) contiguous ranges [lo, hi), run in
+        // parallel by ForEachChunk - one range, so no threads, below ParallelMin elements. The
+        // format makes this possible: every element's slot, including a string's offset into the
+        // chars, can be read or written without looking at any other element. Worksheet functions
+        // run on Excel's main thread, which waits here; the workers never touch Excel.
+        private const int ParallelMin = 100000;
+
+        private static int Chunks(int n)
+        {
+            return n < ParallelMin ? 1 : Math.Max(1, Math.Min(Environment.ProcessorCount, (n + 49999) / 50000));
+        }
+
+        private static void ForEachChunk(int nc, int n, Action<int, int, int> body)
+        {
+            if (nc == 1) { body(0, 0, n); return; }
+            try
+            {
+                System.Threading.Tasks.Parallel.For(0, nc, ch => body(ch, (int)((long)ch * n / nc), (int)((long)(ch + 1) * n / nc)));
+            }
+            catch (AggregateException ae)
+            {
+                // The first failure as itself (e.g. HandleInRangeException), not wrapped.
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ae.InnerExceptions[0]).Throw();
+            }
         }
 
         private static void WriteHeader(byte[] b, int rows, int cols)
@@ -185,13 +225,15 @@ namespace CallFromExcel.AddIn
             }
 
             int r = (int)rows, q = (int)cols;
+            int nc = Chunks(n);
             if (allDouble)
             {
                 var d = new double[r, q];
-                int k = 0;
-                for (int j = 0; j < q; j++)
-                    for (int i = 0; i < r; i++, k++)
-                        d[i, j] = BitConverter.ToDouble(b, s + 8 * k);
+                ForEachChunk(nc, n, (ch, lo, hi) =>
+                {
+                    for (int k = lo; k < hi; k++)
+                        d[k % r, k / r] = BitConverter.ToDouble(b, s + 8 * k);
+                });
                 return d;
             }
 
@@ -201,15 +243,15 @@ namespace CallFromExcel.AddIn
             Buffer.BlockCopy(b, c, chars, 0, (int)(2 * nchars));
 
             var o = new object[r, q];
-            int m = 0;
-            for (int j = 0; j < q; j++)
+            ForEachChunk(nc, n, (ch, lo, hi) =>
             {
-                for (int i = 0; i < r; i++, m++)
+                for (int m = lo; m < hi; m++)
                 {
                     long slot = BitConverter.ToInt64(b, s + 8 * m);
+                    object v;
                     switch (b[t + m])
                     {
-                        case TagDouble: o[i, j] = BitConverter.Int64BitsToDouble(slot); break;
+                        case TagDouble: v = BitConverter.Int64BitsToDouble(slot); break;
                         case TagString:
                             long off = (long)((ulong)slot & 0xFFFFFFFFUL), len = (long)((ulong)slot >> 32);
                             if (off + len > nchars) throw new FormatException("Binary wire format: string out of range");
@@ -220,15 +262,16 @@ namespace CallFromExcel.AddIn
                                     "Data contains a string of length " + len.ToString("#,###", System.Globalization.CultureInfo.InvariantCulture) +
                                     ", too long to be returned to an Excel worksheet, for which the limit is 32,767");
                             }
-                            o[i, j] = new string(chars, (int)off, (int)len);
+                            v = new string(chars, (int)off, (int)len);
                             break;
-                        case TagBool: o[i, j] = slot != 0; break;
-                        case TagError: o[i, j] = mapError != null ? mapError((int)slot) : new ExcelErrorValue((int)slot); break;
-                        case TagInt: o[i, j] = (double)slot; break;
-                        default: o[i, j] = empty; break;
+                        case TagBool: v = slot != 0; break;
+                        case TagError: v = mapError != null ? mapError((int)slot) : new ExcelErrorValue((int)slot); break;
+                        case TagInt: v = (double)slot; break;
+                        default: v = empty; break;
                     }
+                    o[m % r, m / r] = v;
                 }
-            }
+            });
             return o;
         }
     }

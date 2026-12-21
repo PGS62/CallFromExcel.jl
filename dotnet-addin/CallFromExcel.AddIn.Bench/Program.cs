@@ -24,8 +24,10 @@ namespace CallFromExcel.AddIn.Bench
     internal static class Program
     {
         // A format is the wire format under test. "text" is the current one: the encoder picks
-        // "V" for all-Double arrays and "*" otherwise, exactly as JuliaCall does.
-        private static readonly string[] Formats = { "text" };
+        // "V" for all-Double arrays and "*" otherwise, exactly as JuliaCall does. "binary" is the
+        // prototype binary format (WireFormatBinary.cs, src/binary.jl), which is bytes already:
+        // its to_bytes/from_bytes stages are zero.
+        private static readonly string[] Formats = { "text", "binary" };
 
         private static int Main(string[] args)
         {
@@ -64,10 +66,19 @@ namespace CallFromExcel.AddIn.Bench
                 wire = null;
                 Collect();
                 var sw = Stopwatch.StartNew();
-                string s = WireFormatEncode.Encode(data);
-                double t1 = sw.Elapsed.TotalMilliseconds;
-                wire = Encoding.UTF8.GetBytes(s);    // as JuliaHttpClient.Post does
-                double t2 = sw.Elapsed.TotalMilliseconds;
+                double t1, t2;
+                if (format == "binary")
+                {
+                    wire = WireFormatBinary.Encode(data);
+                    t1 = t2 = sw.Elapsed.TotalMilliseconds;
+                }
+                else
+                {
+                    string s = WireFormatEncode.Encode(data);
+                    t1 = sw.Elapsed.TotalMilliseconds;
+                    wire = Encoding.UTF8.GetBytes(s);    // as JuliaHttpClient.Post does
+                    t2 = sw.Elapsed.TotalMilliseconds;
+                }
                 if (r > 0) { encode.Add(t1); toBytes.Add(t2 - t1); }
             }
             File.WriteAllBytes(Path.Combine(dir, payload + "." + format + ".cs.wire"), wire);
@@ -92,11 +103,21 @@ namespace CallFromExcel.AddIn.Bench
                 result = null;
                 Collect();
                 var sw = Stopwatch.StartNew();
-                string s = Encoding.UTF8.GetString(wire);   // as JuliaHttpClient does
-                double t1 = sw.Elapsed.TotalMilliseconds;
-                // The options JuliaCall uses for a worksheet reply (JuliaFunctions.cs).
-                result = WireFormatDecode.Decode(s, allowNesting: false, stringLengthLimit: 32768, vectorToColumn: true, forWorksheet: true);
-                double t2 = sw.Elapsed.TotalMilliseconds;
+                double t1, t2;
+                if (format == "binary")
+                {
+                    t1 = 0;
+                    result = WireFormatBinary.Decode(wire);
+                    t2 = sw.Elapsed.TotalMilliseconds;
+                }
+                else
+                {
+                    string s = Encoding.UTF8.GetString(wire);   // as JuliaHttpClient does
+                    t1 = sw.Elapsed.TotalMilliseconds;
+                    // The options JuliaCall uses for a worksheet reply (JuliaFunctions.cs).
+                    result = WireFormatDecode.Decode(s, allowNesting: false, stringLengthLimit: 32768, vectorToColumn: true, forWorksheet: true);
+                    t2 = sw.Elapsed.TotalMilliseconds;
+                }
                 if (r > 0) { fromBytes.Add(t1); decode.Add(t2 - t1); }
             }
             Report(csv, payload, format, "cs_from_bytes", fromBytes, wire.Length);

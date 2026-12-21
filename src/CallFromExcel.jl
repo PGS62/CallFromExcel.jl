@@ -75,6 +75,7 @@ Base.show(io::IO, e::ExcelError) = print(io, get(EXCEL_ERROR_NAMES, e.code, "#ER
 include("comms.jl")
 include("encode.jl")
 include("decode.jl")
+include("binary.jl")
 include("handles.jl")
 include("expose.jl")
 

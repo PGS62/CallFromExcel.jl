@@ -4,15 +4,24 @@
 #   .\bench\Run-ExcelBench.ps1 [-Rows 1000000] [-Cols 10] [-Runs 3] [-Function identity]
 #                              [-Payloads doubles,table,text,text_unicode] [-Dir <folder>]
 #
-# For each payload, a rows x cols range of values is built on a sheet (by formulas, then pasted as
+# For each payload, a rows x cols range of values is built on a sheet (by formulas, then converted to
 # values), and each of these formulas is entered in an empty sheet and timed by Range.Calculate():
-#   input     =JuliaDiagInputOnly(range)      Excel -> CLR marshaling of the argument only
-#   ref       =range                          a plain spilled reference: Excel's own spill, no add-in
-#   echo      =JuliaDiagEcho(range)           input + output marshaling + spill, no encoding, no Julia
-#   diag      =JuliaCallDiagTimed(f, range)   input marshaling + JuliaCall's encode/HTTP/decode, which
-#                                             it reports (encode, http, decode); no output marshaling
+#   input     =JuliaDiagInputOnly(range)      Excel reading the range into XLOPERs + Excel-DNA's
+#                                             conversion to object[,] (the argument side only)
+#   ref       =range                          a plain spilled reference, no add-in: Excel reading the
+#                                             source cells + writing the spill
+#   seq       =SEQUENCE(rows,cols)            Excel writing a spill of numbers, reading nothing
+#   echo      =JuliaDiagEcho(range)           input + output conversion + spill, no encoding, no Julia
+#   replay    =JuliaDiagReplay()              Excel-DNA's object[,] -> XLOPER conversion + spill, no
+#                                             input (the array is kept beforehand by JuliaDiagStore)
+#   diag      =JuliaCallDiagTimed(f, range)   input + JuliaCall's encode/HTTP/decode, which it reports
+#                                             (encode, http, decode); no output conversion or spill
 #   juliacall =JuliaCall(f, range)            the real thing
-# Derived: dna_out = echo - input - ref (Excel-DNA's CLR -> XLOPER conversion of the result).
+# Derived:
+#   read    = ref - seq      Excel reading the source cells (exact for numbers)
+#   dna_out = replay - seq   Excel-DNA's output conversion (exact for numbers; for text an
+#                            overestimate, as a spill of strings costs Excel more than one of numbers)
+#   ours    = juliacall - input - replay   encode + HTTP (incl. Julia) + decode
 # Times are medians of -Runs runs after the first calculation (on entry), which is not counted.
 #
 # Uses the add-in in dotnet-addin\dist (build the add-in in Release first) and the Julia code of
@@ -140,12 +149,20 @@ try {
         $tests = [ordered]@{
             input     = "=JuliaDiagInputOnly($ref)"
             ref       = "=$ref"
+            seq       = "=SEQUENCE($Rows,$Cols)"
             echo      = "=JuliaDiagEcho($ref)"
+            replay    = "=JuliaDiagReplay()"
             diag      = "=JuliaCallDiagTimed(""$Function"",$ref)"
             juliacall = "=JuliaCall(""$Function"",$ref)"
         }
         foreach ($t in $tests.Keys) {
             Step "$t"
+            if ($t -eq "replay") {
+                # Setup, not timed: JuliaDiagStore keeps the converted argument for JuliaDiagReplay.
+                $s = Retry { $out.Range("A1") }
+                Retry { [void]$out.Cells.Clear() }
+                Retry { $s.Formula2 = "=JuliaDiagStore($ref)" }
+            }
             $m = Measure-Formula $out $tests[$t] $Runs
             $row[$t] = [math]::Round($m.median, 1)
             Write-Host ("  {0,-10} {1,9:0.0} ms   {2,-12} {3}" -f $t, $m.median, $m.size, ($m.text -replace "^(.{60}).*", '$1...'))
@@ -155,12 +172,18 @@ try {
                     $row["diag_$part"] = Get-Median $ms
                 }
             }
-            if ($t -in "ref", "echo", "juliacall") {
+            if ($t -in "ref", "seq", "echo", "replay", "juliacall") {
                 if ($m.size -ne "${Rows}x${Cols}") { throw "$t returned $($m.size) ($($m.text)), expected ${Rows}x${Cols}" }
-                if ($m.corner -ne $corner) { throw "$t top-left is '$($m.corner)', expected '$corner'" }
+                if ($t -ne "seq" -and $m.corner -ne $corner) { throw "$t top-left is '$($m.corner)', expected '$corner'" }
             }
         }
-        $row["dna_out"] = [math]::Round($row.echo - $row.input - $row.ref, 1)
+        $row["read"] = [math]::Round($row.ref - $row.seq, 1)
+        $row["dna_out"] = [math]::Round($row.replay - $row.seq, 1)
+        $row["ours"] = [math]::Round($row.juliacall - $row.input - $row.replay, 1)
+        # Let go of the array JuliaDiagStore kept.
+        $s = Retry { $out.Range("A1") }
+        Retry { [void]$out.Cells.Clear() }
+        Retry { $s.Formula2 = "=JuliaDiagStore(0)" }
         $results += [pscustomobject]$row
         Retry { [void]$out.Cells.Clear() }
         Retry { [void]$data.Delete() }
@@ -184,7 +207,7 @@ try {
     }
 }
 
-Write-Host "`n--- Summary: median ms ($Runs runs; dna_out = echo - input - ref) ---"
+Write-Host "`n--- Summary: median ms ($Runs runs; read = ref - seq, dna_out = replay - seq, ours = juliacall - input - replay) ---"
 $results | Format-Table -Property * -AutoSize | Out-String -Width 250 | Out-Host
 $stamp = Get-Date -Format "yyyyMMdd-HHmm"
 $csv = Join-Path $Dir "excel-results-$stamp-$env:COMPUTERNAME.csv"

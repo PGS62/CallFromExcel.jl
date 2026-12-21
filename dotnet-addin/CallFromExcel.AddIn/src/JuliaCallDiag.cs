@@ -69,6 +69,24 @@ namespace CallFromExcel.AddIn
             return arg;
         }
 
+        // A pair used by bench\Run-ExcelBench.ps1 to time the output side with no input:
+        // JuliaDiagStore keeps its argument (untimed setup), then each calculation of
+        // JuliaDiagReplay returns it -- Excel-DNA's CLR -> XLOPER conversion plus the spill.
+        private static object _stored;
+
+        [ExcelFunction(IsHidden = true, Description = "Diagnostic: keeps its argument for JuliaDiagReplay to return.")]
+        public static object JuliaDiagStore(object arg)
+        {
+            _stored = arg;
+            return "stored " + ((arg is object[,] a2) ? a2.Length : 1) + " elements";
+        }
+
+        [ExcelFunction(IsHidden = true, Description = "Diagnostic: returns what JuliaDiagStore last kept -- output marshaling plus spill, with no input marshaling.")]
+        public static object JuliaDiagReplay()
+        {
+            return _stored ?? ExcelError.ExcelErrorNA;
+        }
+
         [ExcelFunction(IsHidden = true, Description = "Diagnostic: times JuliaCall's own encode/HTTP/decode phases (excludes Excel-DNA's XLOPER marshaling of the argument/result, which happens outside this function body).")]
         public static object JuliaCallDiagTimed(string juliaFunction, object arg)
         {

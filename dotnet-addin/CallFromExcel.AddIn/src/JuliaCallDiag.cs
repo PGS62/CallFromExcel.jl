@@ -59,6 +59,16 @@ namespace CallFromExcel.AddIn
             return result;
         }
 
+        // Used by bench\Run-ExcelBench.ps1: its time less JuliaDiagInputOnly's is the output-side
+        // marshaling plus the spill, for any payload (JuliaDiagOutputOnly makes only Doubles);
+        // less also the time of a plain spilled reference (=Sheet!A1:J1000000, no add-in), it is
+        // Excel-DNA's own CLR -> XLOPER conversion.
+        [ExcelFunction(IsHidden = true, Description = "Diagnostic: returns its argument unchanged -- input plus output marshaling, with no encoding and no Julia.")]
+        public static object JuliaDiagEcho(object arg)
+        {
+            return arg;
+        }
+
         [ExcelFunction(IsHidden = true, Description = "Diagnostic: times JuliaCall's own encode/HTTP/decode phases (excludes Excel-DNA's XLOPER marshaling of the argument/result, which happens outside this function body).")]
         public static object JuliaCallDiagTimed(string juliaFunction, object arg)
         {

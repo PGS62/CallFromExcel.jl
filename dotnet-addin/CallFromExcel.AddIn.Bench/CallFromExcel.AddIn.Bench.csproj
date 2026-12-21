@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Codec benchmarks: times the add-in's wire-format encode/decode on large payloads,
+       outside Excel. Driven by bench\Run-CodecBench.ps1 (repo root), which also runs the
+       Julia side (bench\codec_bench.jl) on the same payloads. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <LangVersion>7.3</LangVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\CallFromExcel.AddIn\CallFromExcel.AddIn.csproj" />
+  </ItemGroup>
+
+</Project>

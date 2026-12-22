@@ -991,16 +991,16 @@ ErrHandler:
 6         TestRangeJuliaEvalIsColumn = False
 End Function
 
-' Directly confirms the compact "R" wire format is used for integer ranges, and not for float
-' ranges (see TestRangeFloatVsCollect).
+' Directly confirms an integer range is sent compactly, as a range (its length, first value and
+' step), and a float range is not (see TestRangeFloatVsCollect).
 Function TestRangeWireFormat()
           Dim s As Variant
 
 1         On Error GoTo ErrHandler
-2         s = ThrowIfError(CallFromExcel.JuliaEvalVBA("CallFromExcel.encode_for_xl(1:1000)"))
-3         If Left$(s, 3) <> "RI," Then Throw "Expected integer range to use 'RI' wire format, got: " & Left$(s, 10)
-4         s = ThrowIfError(CallFromExcel.JuliaEvalVBA("CallFromExcel.encode_for_xl((1:1000).*pi)"))
-5         If Left$(s, 1) = "R" Then Throw "Expected float range not to use the 'R' wire format, got: " & Left$(s, 10)
+2         s = ThrowIfError(CallFromExcel.JuliaEvalVBA("length(CallFromExcel.encode_for_xl(1:1000))"))
+3         If s <> 64 Then Throw "Expected integer range to be sent as a range (a 64-byte message), got " & s & " bytes"
+4         s = ThrowIfError(CallFromExcel.JuliaEvalVBA("Int(CallFromExcel.encode_for_xl((1:1000).*pi)[5])"))
+5         If s <> 1 Then Throw "Expected float range to be sent as a rank-1 array, got rank " & s
 6         TestRangeWireFormat = True
 
 7         Exit Function

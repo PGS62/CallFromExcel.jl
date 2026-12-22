@@ -4,6 +4,10 @@ CallFromExcel is the successor to [JuliaExcel](https://github.com/PGS62/JuliaExc
 
 ## [Unreleased]
 
+### Changes
+
+- Large ranges travel between Excel and Julia much faster, through a new binary wire format that encodes and decodes on several threads at once. Calling `JuliaCall("identity", ...)` on a 1,000,000 x 10 range takes about 2.1 s instead of 4.1 s for numbers, 4.2 s instead of 15.4 s for a table of mostly numbers, and 8.7 s instead of 14.2 s for text. Small calls are as fast as before.
+
 ### Fixes
 
 - Calls passing more than about 4 million numbers (64 MiB of data) to Julia, such as `JuliaCall("f", A1:J1000000)`, now work with HTTP.jl 2. Previously HTTP.jl 2's default limit on request size made them fail with the message that there was no connection between Excel and Julia.

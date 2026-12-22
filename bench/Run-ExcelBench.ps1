@@ -2,7 +2,7 @@
 # by diagnostic functions (dotnet-addin\CallFromExcel.AddIn\src\JuliaCallDiag.cs).
 #
 #   .\bench\Run-ExcelBench.ps1 [-Rows 1000000] [-Cols 10] [-Runs 3] [-Function identity]
-#                              [-Payloads doubles,table,text,text_unicode] [-Formats text,binary]
+#                              [-Payloads doubles,table,text,text_unicode] [-Formats wire]
 #                              [-Dir <folder>]
 #
 # For each payload, a rows x cols range of values is built on a sheet (by formulas, then converted to
@@ -15,7 +15,8 @@
 #   echo      =JuliaDiagEcho(range)           input + output conversion + spill, no encoding, no Julia
 #   replay    =JuliaDiagReplay()              Excel-DNA's object[,] -> XLOPER conversion + spill, no
 #                                             input (the array is kept beforehand by JuliaDiagStore)
-#   diag_<format>       (one per -Formats entry: JuliaDiagSetWireFormat picks the wire format)
+#   diag_<format>       (one per -Formats entry, a name for the results: since there is one wire
+#                        format, "wire")
 #             =JuliaCallDiagTimed(f, range)   input + JuliaCall's encode/HTTP/decode, which it reports
 #                                             (encode, http, decode), then Julia's own timing (_jl_body,
 #                                             _jl_decode, _jl_call, _jl_encode, _jl_gc, _jl_handler) and
@@ -38,7 +39,7 @@ param(
     [int]$Runs = 3,
     [string]$Function = "identity",
     [string[]]$Payloads = @("doubles", "table", "text", "text_unicode"),
-    [string[]]$Formats = @("text", "binary"),
+    [string[]]$Formats = @("wire"),
     [string]$Dir = (Join-Path $env:TEMP "CallFromExcelBench")
 )
 
@@ -167,7 +168,7 @@ try {
             echo      = "=JuliaDiagEcho($ref)"
             replay    = "=JuliaDiagReplay()"
         }
-        # diag and juliacall once per wire format, e.g. diag_text, juliacall_binary.
+        # diag and juliacall, named after the format: diag_wire, juliacall_wire.
         foreach ($f in $Formats) {
             $tests["diag_$f"] = "=JuliaCallDiagTimed(""$Function"",$ref)"
             $tests["juliacall_$f"] = "=JuliaCall(""$Function"",$ref)"
@@ -175,11 +176,7 @@ try {
         $bottomRight = Retry { $data.Range("$([char](64 + $Cols))$Rows").Value2 }
         foreach ($t in $tests.Keys) {
             Step "$t"
-            if ($t -match "^(diag|juliacall)_(.+)$") {
-                $f = $matches[2]
-                $set = Retry { $excel.Evaluate("JuliaDiagSetWireFormat(""$f"")") }
-                if ($set -ne $f) { throw "JuliaDiagSetWireFormat(""$f"") returned $set" }
-            }
+
             if ($t -eq "replay") {
                 # Setup, not timed: JuliaDiagStore keeps the converted argument for JuliaDiagReplay.
                 $s = Retry { $out.Range("A1") }

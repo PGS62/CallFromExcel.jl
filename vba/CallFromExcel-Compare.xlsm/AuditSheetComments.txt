@@ -1,4 +1,5 @@
 ﻿Version	Date	Time	Author	Comment
+11	22-Dec-2026	16:58	Philip Swannell	Re-ran against commit a538118ef514e848eac1627b8bbdfbb5f60f8d58 of JuliaExcel.
 10	10-Nov-2026	11:34	Philip Swannell	Re-ran against commit 4c3f01f of JuliaExcel.
 9	09-Nov-2026	15:09	Philip Swannell	Added comparison of speed for sorting 1,000,000 doubles CallFromExcel vs Excel's SORT.
 8	09-Nov-2026	14:41	Philip Swannell	Added comparison of speed for sorting 1,000,000 doubles.

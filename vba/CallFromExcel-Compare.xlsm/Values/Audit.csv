@@ -1,15 +1,16 @@
 ﻿,"Audit",,,,
 ,,,,,
-,"All 10 rows shown.",,,,
+,"All 11 rows shown.",,,,
 ,"Dbl-click","Double-click","Dbl-click","Double-click","Double-click to filter"
 ,"Version","Date","Time","Author","Comment"
-,10,2026-11-10,0.482372685182781,"Philip Swannell","Re-ran against commit 4c3f01f of JuliaExcel."
-,9,2026-11-09,0.631273148144828,"Philip Swannell","Added comparison of speed for sorting 1,000,000 doubles CallFromExcel vs Excel's SORT."
+,11,2026-12-22,0.7072222222195705,"Philip Swannell","Re-ran against commit a538118ef514e848eac1627b8bbdfbb5f60f8d58 of JuliaExcel."
+,10,2026-11-10,0.4823726851827814,"Philip Swannell","Re-ran against commit 4c3f01f of JuliaExcel."
+,9,2026-11-09,0.6312731481448282,"Philip Swannell","Added comparison of speed for sorting 1,000,000 doubles CallFromExcel vs Excel's SORT."
 ,8,2026-11-09,0.611921296294895,"Philip Swannell","Added comparison of speed for sorting 1,000,000 doubles."
-,7,2026-11-08,0.787314814813726,"Philip Swannell","Tweaks to testing of speed for vectors of strings."
-,6,2026-11-08,0.74168981481489,"Philip Swannell","Added tests for speed of transmission of vectors of strings."
-,5,2026-11-07,0.699247685188311,"Philip Swannell","Re-ran following optimisations to C# code of CallFromExcel which is now faster on all tests."
-,4,2026-11-07,0.686643518522033,"Philip Swannell","Re-ran following optimisations to C# code of CallFromExcel which is now faster on all tests."
-,3,2026-11-07,0.63372685185459,"Philip Swannell","Updated to compare CallFromExcel with JuniaInXL."
-,2,2026-08-21,0.428252314814017,"Philip Swannell","Added findings worksheet."
-,1,2026-08-20,0.57450231481198,"Philip Swannell","First version"
+,7,2026-11-08,0.7873148148137261,"Philip Swannell","Tweaks to testing of speed for vectors of strings."
+,6,2026-11-08,0.7416898148148903,"Philip Swannell","Added tests for speed of transmission of vectors of strings."
+,5,2026-11-07,0.6992476851883112,"Philip Swannell","Re-ran following optimisations to C# code of CallFromExcel which is now faster on all tests."
+,4,2026-11-07,0.6866435185220325,"Philip Swannell","Re-ran following optimisations to C# code of CallFromExcel which is now faster on all tests."
+,3,2026-11-07,0.6337268518545898,"Philip Swannell","Updated to compare CallFromExcel with JuniaInXL."
+,2,2026-08-21,0.42825231481401715,"Philip Swannell","Added findings worksheet."
+,1,2026-08-20,0.5745023148119799,"Philip Swannell","First version"

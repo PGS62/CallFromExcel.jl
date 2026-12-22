@@ -4,28 +4,28 @@
 ,,,,,,,,,
 ,,,,,,,,,
 ,"CallFromExcel project path","C:\Projects\CallFromExcel",,,,,,,
-,"CallFromExcelLaunch","Julia is already running in window ""Julia 1.13.3 on Windows serving Excel PID 342880, port 2704""",,,,,,,
+,"CallFromExcelLaunch","Julia launched in window ""Julia 1.13.5 on Windows serving Excel PID 26576, port 2700""",,,,,,,
 ,"CallFromExcelTestCell",2,,,,,,,
 ,"JuliaInXLTestCell",2,,,,,,,
-,"CallFromExcel running under Julia version","1.13.3",,,,,,,
+,"CallFromExcel running under Julia version","1.13.5",,,,,,,
 ,"JuliaInXL running under Julia version","1.13.3",,,,,,,
-,"CallFromExcel version","0.1.0",,,,,,,
-,"CallFromExcel commit","4c3f01f",,,,,,,
+,"CallFromExcel version","0.3.0-DEV",,,,,,,
+,"CallFromExcel commit","v0.2.3-30-ga538118",,,,,,,
 ,"JuliaInXL version","1.2.0",,,,,,,
 ,"JuliaInXL commit","not a git checkout",,,,,,,
 ,"Computer","MSI",,,,,,,
 ,"Results Identical?",False,,,,,,,
-,"MaximumAbsoluteDifference",7.27595761418343E-12,,,,,,,
+,"MaximumAbsoluteDifference",7.275957614183426E-12,,,,,,,
 ,"LogBase2(MaxAbsDiff)",-37,,,,,,,
 ,1,,,,,,,,
 ,"TestSpecWithHeaders",,,,,,,,
 ,"Description","VectorLength","CallFromExcelFormula","JuliaInXLFormula","NumCalls","OneCallPerCell","CallFromExcel (s)","JuliaInXL (s)","JuliaInXL / CallFromExcel"
-,"Latency",5000,"=JuliaEval(""1+1"")","=jleval(""1+1"")",1,True,2.32549259997904E-04,7.20894180005416E-04,3.09996333685135
-,"Transmit UnitRange to Excel",100000,"=JuliaEval(""1:VectorLength"")","{=jleval(""1:VectorLength"")}",5,False,1.38613199815154E-02,6.64230200229213E-02,4.79196931544029
-,"Transmit Vector{Float64} to Excel",100000,"=JuliaEval(""(1:VectorLength).^2"")","{=jleval(""(1:VectorLength).^2"")}",5,False,3.94999400246888E-02,6.97360799880698E-02,1.76547306007256
-,"Roundtrip Vector{Float64}",100000,"=JuliaCall(""identity"",InputData)","{=jlcall(""identity"",InputData)}",5,False,8.54487399803475E-02,0.746572960028425,8.73708565158633
-,"Transmit Vector{Float64} to Julia",100000,"=JuliaCall(""sum"",InputData)","=jlcall(""sum"",InputData)",20,False,3.49933599994984E-02,0.572457050014054,16.3590192545746
-,"Transmit Vector{String} to Excel",100000,"=JuliaEval(""string.(1:VectorLength)"")","{=jleval(""string.(1:VectorLength)"")}",5,False,5.37939399946481E-02,0.111214080033824,2.06740908074197
-,"Roundtrip Vector{String}",100000,"=JuliaCall(""identity"",StringData)","{=jlcall(""identity"",StringData)}",5,False,0.147636400000192,0.636629620008171,4.31214537883165
-,"sort CallFromExcel v JuliaInXL",1000000,"=JuliaCall(""sort"",InputData)","{=jlcall(""sort"",InputData)}",1,False,0.417495400062762,9.72130119998474,23.2848103201217
-,"sort CallFromExcel v Excel's SORT",1000000,"=JuliaCall(""sort"",InputData)","=SORT(InputData)",10,False,0.349311479984317,1.27703049997799,3.6558503603584
+,"Latency",5000,"=JuliaEval(""1+1"")","=jleval(""1+1"")",1,True,0.00022313794000001507,0.0007706705399999919,3.4537853132458776
+,"Transmit UnitRange to Excel",100000,"=JuliaEval(""1:VectorLength"")","{=jleval(""1:VectorLength"")}",5,False,0.0071653799997875465,0.050077500001498264,6.988812875658104
+,"Transmit Vector{Float64} to Excel",100000,"=JuliaEval(""(1:VectorLength).^2"")","{=jleval(""(1:VectorLength).^2"")}",5,False,0.014204759999120142,0.04911755999855814,3.4578239971390246
+,"Roundtrip Vector{Float64}",100000,"=JuliaCall(""identity"",InputData)","{=jlcall(""identity"",InputData)}",5,False,0.01858704000042053,0.338208160000795,18.195912850735947
+,"Transmit Vector{Float64} to Julia",100000,"=JuliaCall(""sum"",InputData)","=jlcall(""sum"",InputData)",20,False,0.007899539999925764,0.23184642500036717,29.349357684440605
+,"Transmit Vector{String} to Excel",100000,"=JuliaEval(""string.(1:VectorLength)"")","{=jleval(""string.(1:VectorLength)"")}",5,False,0.031071899999369636,0.061359100000845504,1.9747456705927322
+,"Roundtrip Vector{String}",100000,"=JuliaCall(""identity"",StringData)","{=jlcall(""identity"",StringData)}",5,False,0.07234999999927823,0.2837695400012308,3.922177470685027
+,"sort CallFromExcel v JuliaInXL",1000000,"=JuliaCall(""sort"",InputData)","{=jlcall(""sort"",InputData)}",1,False,0.21470249999765656,4.951328999999532,23.061347679014336
+,"sort CallFromExcel v Excel's SORT",1000000,"=JuliaCall(""sort"",InputData)","=SORT(InputData)",10,False,0.20302282999909949,0.6238807699999598,3.0729586914078926

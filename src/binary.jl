@@ -223,54 +223,118 @@ function encode_binary(x::AbstractArray)
         return b
     end
     xs = IndexStyle(x) isa IndexLinear ? x : collect(x)   # x[i] by linear index, cheaply
-    tags = Vector{UInt8}(undef, n)
-    slots = Vector{UInt64}(undef, n)
-    # Pass 1, per chunk: tags and slots, with each string's offset counted from the start of
-    # its chunk's own chars. An element that can't be encoded stops its chunk and is reported
-    # here, after the tasks, as a plain ArgumentError (encode_result_binary falls back to text).
+    # Two passes over the elements, per chunk, writing straight into the one output buffer: no
+    # temporary arrays, which would cost garbage collections (on 10M strings, measured up to 0.8 s
+    # per encode in the server). Pass 1 counts each chunk's UTF-16 code units and checks every
+    # element can be encoded; one that can't stops its chunk and is reported here, after the tasks,
+    # as a plain ArgumentError (encode_result_binary falls back to text).
     nc = _bin_nchunks(n)
-    chunk_chars = [UInt16[] for _ in 1:nc]
+    chunk_nchars = zeros(Int, nc)
     bad = Vector{Any}(nothing, nc)
     _bin_tforeach(nc, n) do c, r
-        chars = chunk_chars[c]
+        m = 0
         @inbounds for i in r
             v = xs[i]
-            tg, sl = _bin_element!(chars, v)
-            if tg == _BIN_BAD
+            k = _bin_nchars(v)
+            if k < 0
                 bad[c] = typeof(v)
                 return
             end
-            tags[i] = tg
-            slots[i] = sl
+            m += k
         end
+        chunk_nchars[c] = m
     end
     for T in bad
         T === nothing || throw(ArgumentError("binary wire format prototype: cannot encode a $T"))
     end
-    # Pass 2: each chunk's strings start where the previous chunks' end.
-    bases = cumsum([0; length.(chunk_chars)])
+    # Pass 2: tags, slots and strings; each chunk's strings start where the previous chunks' end.
+    bases = cumsum([0; chunk_nchars])
     nchars = bases[end]
     nchars <= typemax(UInt32) || throw(ArgumentError("binary wire format: strings too long"))
     b = _bin_alloc(size(x), nchars)
     t, s, cpos = _bin_offsets(N, n)
-    _bin_tforeach(nc, n) do c, r
-        base = UInt64(bases[c])
-        if base != 0
+    GC.@preserve b begin
+        ptags = pointer(b, t + 1) - 1                 # ptags + i is element i's tag
+        pslots = Ptr{UInt64}(pointer(b, s + 1)) - 8   # pslots + 8i its slot
+        pchars = Ptr{UInt16}(pointer(b, cpos + 1))
+        _bin_tforeach(nc, n) do c, r
+            pos = bases[c]
             @inbounds for i in r
-                tags[i] == BIN_TAG_STRING && (slots[i] += base)
+                tg, sl, pos = _bin_write!(pchars, pos, xs[i])
+                unsafe_store!(ptags + i, tg)
+                unsafe_store!(pslots + 8i, sl)
             end
-        end
-        chars = chunk_chars[c]
-        GC.@preserve b tags slots chars begin
-            unsafe_copyto!(pointer(b, t + first(r)), pointer(tags, first(r)), length(r))
-            unsafe_copyto!(Ptr{UInt64}(pointer(b, s + 1)) + 8 * (first(r) - 1), pointer(slots, first(r)), length(r))
-            unsafe_copyto!(Ptr{UInt16}(pointer(b, cpos + 1)) + 2 * bases[c], pointer(chars), length(chars))
         end
     end
     b
 end
 
-const _BIN_BAD = 0xff   # _bin_element!'s tag for an element it can't encode
+# The number of UTF-16 code units element v adds to the chars (0 for a non-string), or -1 if it
+# can't be encoded. Must agree with _bin_write!.
+@inline function _bin_nchars(v)
+    v isa AbstractString && return _utf16_length(v)
+    (v isa Real || v === missing || v === nothing || v isa ExcelError) ? 0 : -1
+end
+
+function _utf16_length(s::AbstractString)
+    s isa String && isascii(s) && return ncodeunits(s)
+    k = 0
+    for ch in s
+        k += isvalid(ch) && UInt32(ch) >= 0x10000 ? 2 : 1   # an invalid character becomes U+FFFD
+    end
+    k
+end
+
+# (tag, slot, new pos) for element v, which _bin_nchars said can be encoded; a string's UTF-16
+# code units are written at pchars + 2pos, and its slot holds pos (its offset into the chars).
+@inline function _bin_write!(pchars::Ptr{UInt16}, pos::Int, v)
+    if v isa Float64
+        tg, sl = isfinite(v) ? (BIN_TAG_DOUBLE, reinterpret(UInt64, v)) : _bin_nonfinite(v)
+        (tg, sl, pos)
+    elseif v isa AbstractString
+        len = _write_utf16!(pchars + 2pos, v)
+        (BIN_TAG_STRING, UInt64(pos) | (UInt64(len) << 32), pos + len)
+    elseif v isa Bool
+        (BIN_TAG_BOOL, UInt64(v), pos)
+    elseif v === missing || v === nothing
+        (BIN_TAG_EMPTY, UInt64(0), pos)
+    elseif v isa ExcelError
+        (BIN_TAG_ERROR, reinterpret(UInt64, Int64(v.code)), pos)
+    elseif v isa Int64
+        (BIN_TAG_INT, reinterpret(UInt64, v), pos)
+    else
+        f = Float64(v)::Float64
+        tg, sl = isfinite(f) ? (BIN_TAG_DOUBLE, reinterpret(UInt64, f)) : _bin_nonfinite(f)
+        (tg, sl, pos)
+    end
+end
+
+# Writes s as UTF-16 at p, returning the number of code units; invalid characters become U+FFFD,
+# as encode_for_xl's xl_valid does.
+function _write_utf16!(p::Ptr{UInt16}, s::AbstractString)
+    if s isa String && isascii(s)
+        n = ncodeunits(s)
+        GC.@preserve s begin
+            q = pointer(s)
+            for k in 1:n
+                unsafe_store!(p, UInt16(unsafe_load(q, k)), k)
+            end
+        end
+        return n
+    end
+    k = 0
+    for ch in s
+        u = isvalid(ch) ? UInt32(ch) : UInt32(0xFFFD)
+        if u < 0x10000
+            unsafe_store!(p, u % UInt16, k += 1)
+        else
+            u -= 0x10000
+            unsafe_store!(p, (0xD800 + (u >> 10)) % UInt16, k += 1)
+            unsafe_store!(p, (0xDC00 + (u & 0x3FF)) % UInt16, k += 1)
+        end
+    end
+    k
+end
 
 # Byte offsets (0-based) of the tags, slots and chars of an array of rank N with n elements.
 _bin_offsets(N, n) = (t = 8 + 8N; s = t + _pad8(n); (t, s, s + 8n))
@@ -294,56 +358,5 @@ function _bin_alloc(dims, nchars)
     b
 end
 
-# (tag, slot) of one element - (_BIN_BAD, 0) if it can't be encoded; a string's code units are
-# appended to chars, and its slot holds its offset into chars (checked by encode_binary to fit
-# 32 bits once all chunks' chars are added up).
-@inline function _bin_element!(chars::Vector{UInt16}, v)
-    if v isa Float64
-        isfinite(v) ? (BIN_TAG_DOUBLE, reinterpret(UInt64, v)) : _bin_nonfinite(v)
-    elseif v isa AbstractString
-        off = length(chars)
-        _append_utf16!(chars, v)
-        len = length(chars) - off
-        len <= typemax(UInt32) || return (_BIN_BAD, UInt64(0))
-        (BIN_TAG_STRING, UInt64(off) | (UInt64(len) << 32))
-    elseif v isa Bool
-        (BIN_TAG_BOOL, UInt64(v))
-    elseif v === missing || v === nothing
-        (BIN_TAG_EMPTY, UInt64(0))
-    elseif v isa ExcelError
-        (BIN_TAG_ERROR, reinterpret(UInt64, Int64(v.code)))
-    elseif v isa Int64
-        (BIN_TAG_INT, reinterpret(UInt64, v))
-    elseif v isa Real
-        f = Float64(v)
-        isfinite(f) ? (BIN_TAG_DOUBLE, reinterpret(UInt64, f)) : _bin_nonfinite(f)
-    else
-        (_BIN_BAD, UInt64(0))
-    end
-end
-
 # As encode_for_xl(::Float64): Inf is #NUM!, NaN #N/A.
 _bin_nonfinite(f::Float64) = (BIN_TAG_ERROR, UInt64(isnan(f) ? 2042 : 2036))
-
-# Appends s as UTF-16; invalid characters become U+FFFD, as encode_for_xl's xl_valid does.
-function _append_utf16!(chars::Vector{UInt16}, s::AbstractString)
-    if s isa String && isascii(s)
-        off = length(chars)
-        cu = codeunits(s)
-        resize!(chars, off + length(cu))
-        @inbounds for k in eachindex(cu)
-            chars[off+k] = cu[k]
-        end
-        return chars
-    end
-    for ch in s
-        u = isvalid(ch) ? UInt32(ch) : UInt32(0xFFFD)
-        if u < 0x10000
-            push!(chars, u % UInt16)
-        else
-            u -= 0x10000
-            push!(chars, (0xD800 + (u >> 10)) % UInt16, (0xDC00 + (u & 0x3FF)) % UInt16)
-        end
-    end
-    chars
-end

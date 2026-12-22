@@ -120,9 +120,10 @@ namespace CallFromExcel.AddIn
             return global::CallFromExcel.AddIn.JuliaLaunch.Launch(minimiseWindow: MinimiseWindow, commandLineOptions: CommandLineOptions, packages: Packages, timeoutSeconds: TimeoutSeconds);
         }
 
+        // Sends Julia code to evaluate (path "/eval"); returns the result as text. A diagnostic.
         public string Post(string payload, string path)
         {
-            return JuliaHttpClient.Post(payload, path);
+            return System.Convert.ToString(WireFormat.Decode(JuliaHttpClient.Post(payload, path), VbaDecoding(true, 0, false)), System.Globalization.CultureInfo.InvariantCulture);
         }
 
         public bool IsListening(int port)
@@ -194,7 +195,7 @@ namespace CallFromExcel.AddIn
         // The arguments actually passed to a JuliaCall-family method: trailing omitted ones are
         // dropped. An omitted argument arrives as System.Reflection.Missing when called
         // late-bound (via IDispatch), but early-bound (via the vtable) as the VT_ERROR
-        // DISP_E_PARAMNOTFOUND, which .NET boxes as a plain Int32 (see WireFormatEncode's note
+        // DISP_E_PARAMNOTFOUND, which .NET boxes as a plain Int32 (see WireFormat.Scalar's note
         // on VT_ERROR) - a genuine Long argument of exactly that value is not a realistic
         // collision. An omission before a supplied argument (JuliaCall("f", , 2)) becomes
         // Missing either way, which the encoder rejects.
@@ -239,12 +240,10 @@ namespace CallFromExcel.AddIn
         private static object EvalCore(object juliaExpression, bool allowNesting, int stringLengthLimit, bool vectorToColumn)
         {
             string expression = JuliaExpressionToString(juliaExpression);
-            string responseWire = JuliaHttpClient.Post(expression, "/eval");
+            byte[] reply = JuliaHttpClient.Post(expression, "/eval");
             // As the JuliaEval worksheet function does: the code may have exposed functions.
             AddInCommands.AfterReply();
-            object result = WireFormatDecode.Decode(responseWire, allowNesting: allowNesting, stringLengthLimit: stringLengthLimit, vectorToColumn: vectorToColumn);
-            result = WireFormatDecode.MapErrorValues(result, MapToComError);
-            return ForVba(result);
+            return ForVba(WireFormat.Decode(reply, VbaDecoding(allowNesting, stringLengthLimit, vectorToColumn)));
         }
 
         public object JuliaCallNamedArgs(string JuliaFunction,
@@ -370,8 +369,8 @@ namespace CallFromExcel.AddIn
 
         private static string CreateHandle(string juliaFunction, object[] args, bool mapHandles = true)
         {
-            string responseWire = JuliaHttpClient.Post(BuildCallPayload(juliaFunction, args, mapHandles), "/call");
-            object result = WireFormatDecode.Decode(responseWire, allowNesting: false, stringLengthLimit: 0, vectorToColumn: true);
+            byte[] reply = JuliaHttpClient.Post(BuildCallPayload(juliaFunction, args, mapHandles), "/call");
+            object result = WireFormat.Decode(reply, VbaDecoding(false, 0, true));
             string handle = result as string;
             if (HandlePattern.TryGetKey(handle, out string key))
             {
@@ -398,22 +397,31 @@ namespace CallFromExcel.AddIn
             }
         }
 
-        // The "*1,<n>;..." wire envelope of a call: the function name, then each argument.
+        // A call's message (WireFormat.EncodeCall): the function name, then each argument.
         // A Range argument becomes its values, and each object handle (a string of the handle
         // pattern, here or in an array) a reference to its Julia object.
         // mapHandles false sends string arguments as they are: for code to evaluate.
-        private static string BuildCallPayload(string juliaFunction, object[] args, bool mapHandles = true)
+        private static byte[][] BuildCallPayload(string juliaFunction, object[] args, bool mapHandles = true)
         {
-            var encoded = new string[1 + args.Length];
-            encoded[0] = WireFormatEncode.Encode(juliaFunction);
+            var values = new object[args.Length];
             for (int i = 0; i < args.Length; i++)
             {
                 object value = RangeToValue(args[i]);
-                encoded[i + 1] = WireFormatEncode.Encode(!mapHandles && value is string ? value : HandlePattern.MapHandles(value));
+                values[i] = !mapHandles && value is string ? value : HandlePattern.MapHandles(value);
             }
-            var lens = new System.Text.StringBuilder();
-            foreach (string e in encoded) { lens.Append(e.Length); lens.Append(','); }
-            return "*1," + encoded.Length + ";" + lens + ";" + string.Concat(encoded);
+            return WireFormat.EncodeCall(juliaFunction, values, null);
+        }
+
+        // How a reply is decoded for VBA: errors become VBA error Variants, Empty null.
+        private static WireFormat.DecodeOptions VbaDecoding(bool allowNesting, int stringLengthLimit, bool vectorToColumn)
+        {
+            return new WireFormat.DecodeOptions
+            {
+                AllowNesting = allowNesting,
+                StringLengthLimit = stringLengthLimit,
+                VectorToColumn = vectorToColumn,
+                MapError = MapToComError,
+            };
         }
 
         // Excel 2016 and later, as in JuliaFunctions.cs.
@@ -434,10 +442,8 @@ namespace CallFromExcel.AddIn
         {
             return Raising(() =>
             {
-                string responseWire = JuliaHttpClient.Post(BuildCallPayload(juliaFunction, args), endpoint);
-                object result = WireFormatDecode.Decode(responseWire, allowNesting: false, stringLengthLimit: StringLengthLimit, vectorToColumn: true);
-                result = WireFormatDecode.MapErrorValues(result, MapToComError);
-                return ForVba(result);
+                byte[] reply = JuliaHttpClient.Post(BuildCallPayload(juliaFunction, args), endpoint);
+                return ForVba(WireFormat.Decode(reply, VbaDecoding(false, StringLengthLimit, true)));
             });
         }
 
@@ -445,10 +451,8 @@ namespace CallFromExcel.AddIn
         {
             return Raising(() =>
             {
-                string responseWire = JuliaHttpClient.Post(BuildCallPayload(juliaFunction, args), endpoint);
-                object result = WireFormatDecode.Decode(responseWire, allowNesting: true, stringLengthLimit: 0, vectorToColumn: false);
-                result = WireFormatDecode.MapErrorValues(result, MapToComError);
-                return ForVba(result);
+                byte[] reply = JuliaHttpClient.Post(BuildCallPayload(juliaFunction, args), endpoint);
+                return ForVba(WireFormat.Decode(reply, VbaDecoding(true, 0, false)));
             });
         }
 
@@ -471,9 +475,9 @@ namespace CallFromExcel.AddIn
         // Uses Array.GetLowerBound/GetValue rather than casting to object[]/object[,]
         // directly: a VBA array arriving over COM is virtually always 1-based in this
         // codebase's own convention (Dim x(1 To n)), and a non-zero-lower-bound 1-D array is
-        // not an object[] at all (a different runtime type - see WireFormatEncode.cs's own
-        // note on this), so a direct cast would throw InvalidCastException instead of just
-        // mis-handling the bounds the way a naive 0-based assumption would.
+        // not an object[] at all (a different runtime type), so a direct cast would throw
+        // InvalidCastException instead of just mis-handling the bounds the way a naive 0-based
+        // assumption would.
         private static string JuliaExpressionToString(object juliaExpression)
         {
             juliaExpression = RangeToValue(juliaExpression);
@@ -525,7 +529,7 @@ namespace CallFromExcel.AddIn
         }
 
         // Converts a decoded result tree to what JuliaExcel's VBA returned, so migrated code
-        // behaves identically: arrays rebased from 0-based (WireFormatDecode's convention) to
+        // behaves identically: arrays rebased from 0-based (WireFormat.Decode's convention) to
         // 1-based, since the old Unserialise built them via ReDim(1 To n) and code indexing a
         // result with a hard-coded 1 would otherwise silently read the wrong element; and
         // dictionaries as real Scripting.Dictionary objects, so For Each, CompareMode etc. and

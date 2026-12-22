@@ -3,8 +3,8 @@ Object handles - see "Object handles" in the documentation.
 
 The add-in's JuliaCallHandle and JuliaEval(..., TRUE) call handle_create/handle_eval, which store the
 result here and return a handle string "jl:<label>#<id>@<session>". The add-in recognises a
-handle by that pattern (HandlePattern.cs) and sends it to Julia as the wire-format type
-"O<id>@<session>" (see decode_from_xl), which is replaced by the stored object. Excel-DNA's RTD
+handle by that pattern (HandlePattern.cs) and sends it to Julia as a wire-format Handle
+"<id>@<session>" (see decode_from_xl), which is replaced by the stored object. Excel-DNA's RTD
 machinery tells the add-in when no formula uses a worksheet handle any more, and the add-in
 then calls handle_free; VBA frees the handles it creates with JuliaHandleRelease(All).
 
@@ -96,7 +96,7 @@ function _parse_handle_key(key::AbstractString)
     parse(Int, key[1:prevind(key, at)]), key[nextind(key, at):end]
 end
 
-# Called by decode_from_xl for the wire type "O<id>@<session>".
+# Called by decode_from_xl for a Handle "<id>@<session>".
 function _lookup_handle(key::AbstractString)
     id, session = _parse_handle_key(key)
     if session == _handle_session[] && haskey(_handles, id)

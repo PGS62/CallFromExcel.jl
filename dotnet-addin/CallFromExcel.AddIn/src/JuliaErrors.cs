@@ -3,7 +3,7 @@ using System;
 namespace CallFromExcel.AddIn
 {
     // A call or evaluation that failed in Julia: the code threw, or its result couldn't be
-    // encoded. Julia sends it as a failure ("X<message>", see WireFormatDecode), not as a string
+    // encoded. Julia sends it as a Failure (see WireFormat), not as a string
     // result, so it can't be confused with one. The message is Julia's summary, e.g.
     // "MethodError: no method matching ... Julia REPL has more details and stacktrace".
     // On a worksheet it is shown as "#<message>!"; from VBA it is raised (see ComServer).

@@ -4,7 +4,6 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Text;
 
 namespace CallFromExcel.AddIn.Bench
 {
@@ -23,11 +22,15 @@ namespace CallFromExcel.AddIn.Bench
     // the Julia step in between, and prints the table.
     internal static class Program
     {
-        // A format is the wire format under test. "text" is the current one: the encoder picks
-        // "V" for all-Double arrays and "*" otherwise, exactly as JuliaCall does. "binary" is the
-        // prototype binary format (WireFormatBinary.cs, src/binary.jl), which is bytes already:
-        // its to_bytes/from_bytes stages are zero.
-        private static readonly string[] Formats = { "text", "binary" };
+        // The wire format (WireFormat.cs, src/wireformat.jl); a name, as the results and file names
+        // carry one.
+        private static readonly string[] Formats = { "wire" };
+
+        // As JuliaCall decodes a reply for a worksheet (JuliaFunctions.cs), less Excel-DNA's values.
+        private static readonly WireFormat.DecodeOptions Worksheet = new WireFormat.DecodeOptions
+        {
+            AllowNesting = false, StringLengthLimit = 32768, VectorToColumn = true, ForWorksheet = true,
+        };
 
         private static int Main(string[] args)
         {
@@ -60,30 +63,16 @@ namespace CallFromExcel.AddIn.Bench
         {
             byte[] wire = null;
             var encode = new List<double>();
-            var toBytes = new List<double>();
             for (int r = 0; r <= runs; r++)          // run 0 is a warm-up, not recorded
             {
                 wire = null;
                 Collect();
                 var sw = Stopwatch.StartNew();
-                double t1, t2;
-                if (format == "binary")
-                {
-                    wire = WireFormatBinary.Encode(data);
-                    t1 = t2 = sw.Elapsed.TotalMilliseconds;
-                }
-                else
-                {
-                    string s = WireFormatEncode.Encode(data);
-                    t1 = sw.Elapsed.TotalMilliseconds;
-                    wire = Encoding.UTF8.GetBytes(s);    // as JuliaHttpClient.Post does
-                    t2 = sw.Elapsed.TotalMilliseconds;
-                }
-                if (r > 0) { encode.Add(t1); toBytes.Add(t2 - t1); }
+                wire = WireFormat.Encode(data);
+                if (r > 0) encode.Add(sw.Elapsed.TotalMilliseconds);
             }
             File.WriteAllBytes(Path.Combine(dir, payload + "." + format + ".cs.wire"), wire);
             Report(csv, payload, format, "cs_encode", encode, wire.Length);
-            Report(csv, payload, format, "cs_to_bytes", toBytes, wire.Length);
         }
 
         private static bool RunDecode(string dir, string csv, string payload, string format, object[,] expected, int runs)
@@ -96,31 +85,15 @@ namespace CallFromExcel.AddIn.Bench
             }
             byte[] wire = File.ReadAllBytes(path);
             object result = null;
-            var fromBytes = new List<double>();
             var decode = new List<double>();
             for (int r = 0; r <= runs; r++)
             {
                 result = null;
                 Collect();
                 var sw = Stopwatch.StartNew();
-                double t1, t2;
-                if (format == "binary")
-                {
-                    t1 = 0;
-                    result = WireFormatBinary.Decode(wire);
-                    t2 = sw.Elapsed.TotalMilliseconds;
-                }
-                else
-                {
-                    string s = Encoding.UTF8.GetString(wire);   // as JuliaHttpClient does
-                    t1 = sw.Elapsed.TotalMilliseconds;
-                    // The options JuliaCall uses for a worksheet reply (JuliaFunctions.cs).
-                    result = WireFormatDecode.Decode(s, allowNesting: false, stringLengthLimit: 32768, vectorToColumn: true, forWorksheet: true);
-                    t2 = sw.Elapsed.TotalMilliseconds;
-                }
-                if (r > 0) { fromBytes.Add(t1); decode.Add(t2 - t1); }
+                result = WireFormat.Decode(wire, Worksheet);
+                if (r > 0) decode.Add(sw.Elapsed.TotalMilliseconds);
             }
-            Report(csv, payload, format, "cs_from_bytes", fromBytes, wire.Length);
             Report(csv, payload, format, "cs_decode", decode, wire.Length);
 
             string problem = Compare(expected, result);

@@ -454,8 +454,8 @@ namespace CallFromExcel.AddIn
             try
             {
                 if (!JuliaFunctions.JuliaIsRunning()) return false;
-                string wire = JuliaHttpClient.Post("CallFromExcel.display_results()", "/eval");
-                return WireFormatDecode.Decode(wire) is bool on && on;
+                byte[] reply = JuliaHttpClient.Post("CallFromExcel.display_results()", "/eval");
+                return WireFormat.Decode(reply) is bool on && on;
             }
             catch (Exception)
             {

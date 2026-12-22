@@ -291,7 +291,7 @@ temporary_project() =
     (Base.JLOptions().project != C_NULL ? unsafe_string(Base.JLOptions().project) : get(ENV, "JULIA_PROJECT", "")) == "@temp"
 
 """
-    _encode_result_for_xl(result)::String
+    _encode_result_for_xl(result)::Vector{UInt8}
 Encode `result` for return to Excel, shared by `srv_eval_inner` and `srv_call_inner`. If
 `result` itself can't be encoded (e.g. it's a type with no `encode_for_xl` method), reports
 that to the Julia console and returns a failure (see `_encode_failure`) describing the problem
@@ -303,7 +303,7 @@ an `eval` earlier in the same request (e.g. `JuliaEval("f(x)=x^2")` returns the 
 exist in the world the caller's own method was compiled in, which Julia 1.12+ reports as a
 "world age" warning.
 """
-function _encode_result_for_xl(result)::String
+function _encode_result_for_xl(result)::Vector{UInt8}
     try
         encode_for_xl(result)
     catch e
@@ -314,21 +314,11 @@ function _encode_result_for_xl(result)::String
     end
 end
 
-"""
-    _encode_failure(message)::String
-
-The response to Excel for a call or evaluation that failed: `"X"` followed by the message.
-The add-in shows it on a worksheet as `"#<message>!"`, and raises it as an error in VBA - so
-a failure is never mistaken for a string result, whatever that string looks like. Only ever
-a whole response, never an element of an array.
-"""
-function _encode_failure(message::AbstractString)::String
-    s = encode_for_xl(String(message))           # a string, with invalid characters replaced
-    "X" * s[nextind(s, 1):end]
-end
+# The response to Excel for a call or evaluation that failed (see encode_failure in wireformat.jl).
+_encode_failure(message::AbstractString)::Vector{UInt8} = encode_failure(message)
 
 """
-    srv_eval_inner(expression::String)::String
+    srv_eval_inner(expression::String)::Vector{UInt8}
 Evaluate a Julia expression and return the encoded result as a string.
 Called by the HTTP request handler in `start_server` for requests to `/eval`, originating
 from the add-in's JuliaEval and JuliaEvalVBA.
@@ -342,7 +332,7 @@ comments, `#= =#` block comments and multi-line `function...end`/`begin...end` b
 across cells correctly - `Main.eval` of that `:toplevel` expression evaluates each statement in
 turn and yields the value of the last one.
 """
-function srv_eval_inner(expression::String)::String
+function srv_eval_inner(expression::String)::Vector{UInt8}
     expression in _ADDIN_EVALS && return _srv_addin_eval(expression)
     global last_question = expression
     if _display_results[]
@@ -471,7 +461,7 @@ struct _DecodeFailure
     e::Any
 end
 
-function _srv_addin_call(decoded)::String
+function _srv_addin_call(decoded)::Vector{UInt8}
     try
         fn = getfield(@__MODULE__, Symbol(chopprefix(first(decoded), "CallFromExcel.")))
         Base.invokelatest(_encode_result_for_xl, Base.invokelatest(fn, decoded[2:end]...))
@@ -480,7 +470,7 @@ function _srv_addin_call(decoded)::String
     end
 end
 
-function _srv_addin_eval(expression::String)::String
+function _srv_addin_eval(expression::String)::Vector{UInt8}
     try
         Base.invokelatest(_encode_result_for_xl, Main.eval(Meta.parseall(expression)))
     catch e
@@ -489,11 +479,11 @@ function _srv_addin_eval(expression::String)::String
 end
 
 """
-    srv_call_inner(payload::String; named_args::Bool=false)::String
+    srv_call_inner(payload::Vector{UInt8}; named_args::Bool=false)::Vector{UInt8}
 
 Decode `payload` (in the CallFromExcel wire format - a 1D array whose first element is a
 function name and remaining elements are its arguments), call the named function, and
-return the encoded result as a string. Called by the HTTP request handler in `start_server`
+return the encoded result. Called by the HTTP request handler in `start_server`
 for requests to `/call`, originating from the add-in's JuliaCall and JuliaCallVBA (and the other
 functions that call a named Julia function: JuliaSetVar, JuliaInclude, handles, named worksheet
 functions), and with `named_args=true` for requests to `/callkw`, originating from JuliaCallNamedArgs and
@@ -514,15 +504,12 @@ can't just be handed to `Meta.parse` as-is - the dot is stripped before resolvin
 function, and `broadcast` is called explicitly instead of a plain call. As with `f.(x; k=v)`
 in Julia, named arguments are passed unchanged to every call, not broadcast over.
 """
-function srv_call_inner(payload::Union{String,Vector{UInt8}}; named_args::Bool=false)::Union{String,Vector{UInt8}}
-    # A Vector{UInt8} payload is a call container in the binary wire format (binary.jl,
-    # PROTOTYPE), whose reply is binary too when the result allows (encode_result_binary).
-    binary = payload isa Vector{UInt8}
+function srv_call_inner(payload::Vector{UInt8}; named_args::Bool=false)::Vector{UInt8}
     # Decoded first, so that the add-in's own calls can be told apart before anything is
     # recorded; a payload that can't be decoded fails below, as any other call would.
     t_start = _timing_now()
     decoded = try
-        binary ? decode_call_container(payload) : decode_from_xl(payload)
+        decode_from_xl(payload)
     catch e
         _DecodeFailure(e)
     end
@@ -596,15 +583,14 @@ function srv_call_inner(payload::Union{String,Vector{UInt8}}; named_args::Bool=f
         println("")
     end
     t_called = _timing_now()
-    reply = success ? Base.invokelatest(binary ? encode_result_binary : _encode_result_for_xl, last_answer) :
-                      _encode_failure(last_answer)
+    reply = success ? Base.invokelatest(_encode_result_for_xl, last_answer) : _encode_failure(last_answer)
     t_encoded = _timing_now()
     _call_timing[] = string("decode=", _timing_ms(t_start, t_decoded), " call=", _timing_ms(t_decoded, t_called),
         " encode=", _timing_ms(t_called, t_encoded), " gc=", _timing_gc_ms(t_start, t_encoded))
     reply
 end
 
-# Server-side timing of a call, sent back in the X-CallFromExcel-Timing header (_text_response):
+# Server-side timing of a call, sent back in the X-CallFromExcel-Timing header (_wire_response):
 # for performance work (bench/Run-ExcelBench.ps1, through the add-in's JuliaCallDiagTimed).
 # srv_call_inner sets _call_timing; the request handler adds its own body conversion and total.
 const _call_timing = Ref("")
@@ -674,9 +660,8 @@ function start_server(start::Int=2700)
 
                 t_received = _timing_now()
                 _call_timing[] = ""
-                # A call container in the binary wire format (binary.jl, PROTOTYPE) stays bytes.
-                bytes = _body_bytes(req.body)
-                body = req.target in ("/call", "/callkw") && is_call_container(bytes) ? bytes : String(req.body)
+                # A call (in the wire format) stays bytes; an expression to evaluate is text.
+                body = req.target in ("/call", "/callkw") ? _body_bytes(req.body) : String(req.body)
                 t_body = _timing_now()
                 # No default endpoint: the add-in always names one, so anything else is a bug worth
                 # reporting rather than guessing.
@@ -695,7 +680,7 @@ function start_server(start::Int=2700)
                                                   "Unknown CallFromExcel endpoint $(req.target)")
                     timing = string("body=", _timing_ms(t_received, t_body), " ", _call_timing[],
                                     " handler=", _timing_ms(t_received, _timing_now()))
-                    result isa Vector{UInt8} ? _binary_response(result, timing) : _text_response(result, timing)
+                    _wire_response(result, timing)
                 catch e
                     HTTP.Response(500, ["X-CallFromExcel-Server" => server_token[]], sprint(showerror, e))
                 end
@@ -803,21 +788,21 @@ end
 # functions after a JuliaEval or JuliaInclude only when it changed, without asking; and
 # X-CallFromExcel-Handles the number of objects stored for handles, which the add-in's log of
 # handle events (JuliaHandleInfo("events")) shows after each create and release.
-_text_response(s::String, timing::String="") = HTTP.Response(200, ["Content-Type" => "text/plain; charset=utf-8",
-    "Content-Length" => string(ncodeunits(s)), "X-CallFromExcel-Server" => server_token[],
+# X-CallFromExcel-Timing is the server's timing of the request (see _call_timing).
+_wire_response(b::Vector{UInt8}, timing::String) = HTTP.Response(200, ["Content-Type" => "application/octet-stream",
+    "Content-Length" => string(length(b)), "X-CallFromExcel-Server" => server_token[],
     "X-CallFromExcel-Exposed" => exposed_version(), "X-CallFromExcel-Handles" => string(handle_count()),
-    "X-CallFromExcel-Timing" => timing], s)
+    "X-CallFromExcel-Timing" => timing], b)
+
+# The reply to /ping.
+_text_response(s::String) = HTTP.Response(200, ["Content-Type" => "text/plain; charset=utf-8",
+    "Content-Length" => string(ncodeunits(s)), "X-CallFromExcel-Server" => server_token[],
+    "X-CallFromExcel-Exposed" => exposed_version(), "X-CallFromExcel-Handles" => string(handle_count())], s)
 
 # A request's body as bytes: HTTP.jl 1 gives a Vector{UInt8}, HTTP.jl 2 a BytesBody holding one.
 _body_bytes(b::Vector{UInt8}) = b
 _body_bytes(b::AbstractVector{UInt8}) = Vector{UInt8}(b)
 _body_bytes(b) = _body_bytes(b.data)
-
-# A reply in the binary wire format (binary.jl, PROTOTYPE), with the same headers.
-_binary_response(b::Vector{UInt8}, timing::String="") = HTTP.Response(200, ["Content-Type" => "application/octet-stream",
-    "Content-Length" => string(length(b)), "X-CallFromExcel-Server" => server_token[],
-    "X-CallFromExcel-Exposed" => exposed_version(), "X-CallFromExcel-Handles" => string(handle_count()),
-    "X-CallFromExcel-Timing" => timing], b)
 
 """
     warm_up(port)

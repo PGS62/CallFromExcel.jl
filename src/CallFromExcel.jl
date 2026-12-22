@@ -31,8 +31,8 @@ const global _excel_closed = Ref(false)
     ExcelError(code::Int)
 
 Represents an Excel error value (e.g. `#DIV/0!`, `#N/A`) received from Excel. Decoded from
-the wire format's `!` type indicator (see `decode_from_xl` in decode.jl) and re-encoded the
-same way by `encode_for_xl` (encode.jl), so an Excel error round-trips through Julia
+the wire format's Error type (see `decode_from_xl` in wireformat.jl) and re-encoded the
+same way by `encode_for_xl`, so an Excel error round-trips through Julia
 unchanged - e.g. `JuliaCall("identity", SomeErrorCell)` returns the same error.
 
 A Julia function that isn't written to expect an Excel error, and receives one where it
@@ -73,9 +73,7 @@ const EXCEL_ERROR_NAMES = Dict(
 Base.show(io::IO, e::ExcelError) = print(io, get(EXCEL_ERROR_NAMES, e.code, "#ERROR($(e.code))!"))
 
 include("comms.jl")
-include("encode.jl")
-include("decode.jl")
-include("binary.jl")
+include("wireformat.jl")
 include("handles.jl")
 include("expose.jl")
 

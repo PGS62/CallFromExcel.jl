@@ -183,13 +183,7 @@ namespace CallFromExcel.AddIn
                     return "#Please call JuliaLaunch before calling JuliaEval or JuliaCall!";
                 }
 
-                if (WireFormatBinary.UseForJuliaCall && (endpoint == "/call" || endpoint == "/callkw"))
-                {
-                    return DecodeForWorksheet(JuliaHttpClient.PostBytes(BuildBinaryCall(juliaFunction, args), JuliaHttpClient.BinaryContentType, endpoint));
-                }
-                string payload = BuildCallPayload(juliaFunction, args);
-                string responseWire = JuliaHttpClient.Post(payload, endpoint);
-                return DecodeForWorksheet(responseWire);
+                return DecodeForWorksheet(JuliaHttpClient.Post(BuildCallPayload(juliaFunction, args), endpoint));
             }
             catch (Exception ex)
             {
@@ -207,15 +201,24 @@ namespace CallFromExcel.AddIn
             return DecodeForWorksheet(JuliaHttpClient.Post(BuildCallPayload(juliaFunction, args, mapHandles), "/call"));
         }
 
-        // One pass over the result: Julia's Excel errors become worksheet errors, and
-        // nothing/missing an empty cell.
-        internal static object DecodeForWorksheet(string responseWire)
+        // A reply decoded for a worksheet, straight to Excel-DNA's values: Julia's Excel errors
+        // become worksheet errors, and nothing/missing an empty cell. A failure becomes "#...!".
+        internal static object DecodeForWorksheet(byte[] reply)
         {
-            string failure = WireFormatDecode.FailureMessage(responseWire);
+            string failure = WireFormat.FailureMessage(reply);
             if (failure != null) return ErrorText(failure);
-            object result = WireFormatDecode.Decode(responseWire, allowNesting: false, stringLengthLimit: StringLengthLimit, vectorToColumn: true, forWorksheet: true);
-            return WireFormatDecode.MapLeaves(result, v => v is ExcelErrorValue ev ? MapToExcelDnaError(ev.Code) : v ?? ExcelEmpty.Value);
+            return WireFormat.Decode(reply, WorksheetDecoding);
         }
+
+        private static readonly WireFormat.DecodeOptions WorksheetDecoding = new WireFormat.DecodeOptions
+        {
+            AllowNesting = false,
+            StringLengthLimit = StringLengthLimit,
+            VectorToColumn = true,
+            ForWorksheet = true,
+            Empty = ExcelEmpty.Value,
+            MapError = MapToExcelDnaError,
+        };
 
         [ExcelFunction(Description = "Evaluate a Julia expression and return the result to an Excel worksheet, or with ReturnHandle TRUE, a handle to the result.", HelpTopic = HelpRoot + "juliaeval", IsThreadSafe = false)]
         public static object JuliaEval(
@@ -249,9 +252,9 @@ namespace CallFromExcel.AddIn
                 }
 
                 string expression = ConcatenateExpressions(juliaExpression);
-                string responseWire = JuliaHttpClient.Post(expression, "/eval");
+                byte[] reply = JuliaHttpClient.Post(expression, "/eval");
                 NamedFunctions.AfterJuliaReply();
-                return DecodeForWorksheet(responseWire);
+                return DecodeForWorksheet(reply);
             }
             catch (Exception ex)
             {
@@ -259,96 +262,34 @@ namespace CallFromExcel.AddIn
             }
         }
 
-        // Port of JuliaCall's own argument-encoding loop (modMain.bas): wraps the function
-        // name and each argument as elements of the general "*1,<n>;..." wire envelope.
-        // No separate Range->.Value2 step is needed here (unlike JuliaCallVBA's VBA
-        // original): a worksheet-called XLL function with `object`/`object[]` parameters
-        // already receives resolved values, not a live Range reference, from Excel's own
-        // calling convention -- confirmed for the VBA original earlier in this project's
-        // own investigation (a Variant-typed UDF parameter never receives a Range object
-        // when called from a worksheet formula).
+        // A call's message (WireFormat.EncodeCall): the function name, then each argument. No
+        // Range->.Value2 step is needed: a worksheet-called XLL function with `object`/`object[]`
+        // parameters receives resolved values, never a live Range reference, from Excel's own
+        // calling convention.
         //
         // mapHandles false sends string arguments as they are, even if they look like object
         // handles: for code to evaluate, which must reach Julia as text.
-        // The binary-format counterpart of DecodeForWorksheet(string) - PROTOTYPE. A binary reply
-        // is decoded straight to Excel-DNA's values; a text one (scalars, failures, anything Julia
-        // sent as text) as before.
-        internal static object DecodeForWorksheet(JuliaHttpClient.JuliaReply reply)
+        internal static byte[][] BuildCallPayload(string juliaFunction, object[] args, bool mapHandles = true)
         {
-            if (reply.Binary == null) return DecodeForWorksheet(reply.Text);
-            return WireFormatBinary.Decode(reply.Binary, StringLengthLimit, MapToExcelDnaError, ExcelEmpty.Value);
-        }
-
-        // The binary-format counterpart of BuildCallPayload - PROTOTYPE: a call container whose
-        // parts are the function name and each argument, a range as a binary array and anything
-        // else (or a range holding an object handle) in the text format.
-        internal static byte[] BuildBinaryCall(string juliaFunction, object[] args)
-        {
-            var parts = new byte[1 + args.Length][];
-            var isBinary = new bool[parts.Length];
-            parts[0] = Encoding.UTF8.GetBytes(WireFormatEncode.Encode(juliaFunction));
+            var mapped = new object[args.Length];
             for (int i = 0; i < args.Length; i++)
             {
-                if (args[i] is object[,] range)
-                {
-                    try
-                    {
-                        parts[i + 1] = WireFormatBinary.Encode(range, checkHandles: true);
-                        isBinary[i + 1] = true;
-                        continue;
-                    }
-                    catch (WireFormatBinary.HandleInRangeException) { }
-                }
-                parts[i + 1] = Encoding.UTF8.GetBytes(WireFormatEncode.Encode(FromExcelDna(args[i])));
+                mapped[i] = !mapHandles && args[i] is string ? args[i] : FromExcelDna(args[i]);
             }
-            return WireFormatBinary.BuildCall(parts, isBinary);
+            return WireFormat.EncodeCall(juliaFunction, mapped, FromExcelDnaMap);
         }
 
-        internal static string BuildCallPayload(string juliaFunction, object[] args, bool mapHandles = true)
-        {
-            string fnEncoded = WireFormatEncode.Encode(juliaFunction);
-            var encoded = new string[1 + args.Length];
-            encoded[0] = fnEncoded;
-            for (int i = 0; i < args.Length; i++)
-            {
-                encoded[i + 1] = WireFormatEncode.Encode(!mapHandles && args[i] is string ? args[i] : FromExcelDna(args[i]));
-            }
+        private static readonly Func<object, object> FromExcelDnaMap = FromExcelDna;
 
-            var lens = new StringBuilder();
-            foreach (string e in encoded) { lens.Append(e.Length); lens.Append(','); }
-
-            return "*1," + encoded.Length + ";" + lens + ";" + string.Concat(encoded);
-        }
-
-        // Converts Excel-DNA's own argument types to the ones WireFormatEncode knows:
-        // blank cells and omitted arguments (ExcelEmpty/ExcelMissing) to null, and error
-        // values (the ExcelError enum, e.g. #DIV/0!) to ExcelErrorValue. WireFormatEncode
-        // can't do this itself, since it must not reference ExcelDna.Integration (see
-        // ComServer.CallCore). Excel-DNA passes a range as a zero-based object[,] (or
-        // object[]) of scalars, converted here in place.
+        // Converts one of Excel-DNA's own values to one WireFormat knows: blank cells and
+        // omitted arguments (ExcelEmpty/ExcelMissing) to null, error values (the ExcelError enum,
+        // e.g. #DIV/0!) to ExcelErrorValue, and an object handle to a reference to its Julia
+        // object. WireFormat can't do this itself, since it must not refer to ExcelDna.Integration
+        // (see its header); it calls this for each element of a range as it encodes it.
         private static object FromExcelDna(object value)
-        {
-            if (value is object[,] matrix)
-            {
-                int nr = matrix.GetLength(0), nc = matrix.GetLength(1);
-                for (int i = 0; i < nr; i++)
-                    for (int j = 0; j < nc; j++)
-                        matrix[i, j] = FromExcelDnaScalar(matrix[i, j]);
-                return matrix;
-            }
-            if (value is object[] vector)
-            {
-                for (int i = 0; i < vector.Length; i++) vector[i] = FromExcelDnaScalar(vector[i]);
-                return vector;
-            }
-            return FromExcelDnaScalar(value);
-        }
-
-        private static object FromExcelDnaScalar(object value)
         {
             if (value is ExcelEmpty || value is ExcelMissing) return null;
             if (value is ExcelError error) return new ExcelErrorValue(2000 + (int)error);
-            // A handle is sent as a reference to its Julia object.
             if (value is string s && HandlePattern.TryGetKey(s, out string key)) return new JuliaHandleRef(key);
             return value;
         }

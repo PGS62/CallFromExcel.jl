@@ -89,8 +89,7 @@ namespace CallFromExcel.AddIn
         }
 
         [ExcelFunction(IsHidden = true, Description = "Diagnostic: times JuliaCall's own encode/HTTP/decode phases (excludes Excel-DNA's XLOPER marshaling of the argument/result, which happens outside this function body).")]
-        // Uses JuliaCall's own code (JuliaFunctions), in whichever wire format JuliaCall is set to
-        // use (JuliaDiagSetWireFormat), so its three times add up to JuliaCall's own work.
+        // Uses JuliaCall's own code (JuliaFunctions), so its three times add up to JuliaCall's own work.
         public static object JuliaCallDiagTimed(string juliaFunction, object arg)
         {
             try
@@ -105,18 +104,14 @@ namespace CallFromExcel.AddIn
 
         private static object DiagTimed(string juliaFunction, object arg)
         {
-            bool binary = WireFormatBinary.UseForJuliaCall;
             var args = new[] { arg };
             var sw = Stopwatch.StartNew();
-            byte[] binaryPayload = binary ? JuliaFunctions.BuildBinaryCall(juliaFunction, args) : null;
-            string textPayload = binary ? null : JuliaFunctions.BuildCallPayload(juliaFunction, args);
+            byte[][] message = JuliaFunctions.BuildCallPayload(juliaFunction, args);
             sw.Stop();
             double encodeMs = sw.Elapsed.TotalMilliseconds;
 
             sw.Restart();
-            JuliaHttpClient.JuliaReply reply = binary
-                ? JuliaHttpClient.PostBytes(binaryPayload, JuliaHttpClient.BinaryContentType, "/call")
-                : new JuliaHttpClient.JuliaReply { Text = JuliaHttpClient.Post(textPayload, "/call") };
+            byte[] reply = JuliaHttpClient.Post(message, "/call");
             sw.Stop();
             double httpMs = sw.Elapsed.TotalMilliseconds;
 
@@ -127,18 +122,9 @@ namespace CallFromExcel.AddIn
 
             // Then Julia's own timing (ms) of the same request: "julia: body=... decode=... call=...
             // encode=... gc=... handler=...". http less handler is transfer + HTTP.jl's overhead.
-            return (binary ? "binary" : "text") + ": encode=" + encodeMs.ToString("0.0") + "ms http=" + httpMs.ToString("0.0") + "ms decode=" + decodeMs.ToString("0.0") + "ms" +
+            return "encode=" + encodeMs.ToString("0.0") + "ms http=" + httpMs.ToString("0.0") + "ms decode=" + decodeMs.ToString("0.0") + "ms" +
                 " | julia: " + (JuliaHttpClient.LastTiming ?? "(none)") +
                 " | client: " + (JuliaHttpClient.LastClientTiming ?? "(none)");
-        }
-
-        [ExcelFunction(IsHidden = true, Description = "Diagnostic (binary wire format prototype): \"binary\" or \"text\" sets the wire format JuliaCall uses; returns the one in use.")]
-        public static object JuliaDiagSetWireFormat(string format)
-        {
-            if (format == "binary") WireFormatBinary.UseForJuliaCall = true;
-            else if (format == "text") WireFormatBinary.UseForJuliaCall = false;
-            else if (!string.IsNullOrEmpty(format)) return ExcelError.ExcelErrorValue;
-            return WireFormatBinary.UseForJuliaCall ? "binary" : "text";
         }
     }
 }

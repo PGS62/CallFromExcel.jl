@@ -2,7 +2,7 @@ using System;
 
 namespace CallFromExcel.AddIn
 {
-    // Converts between DateTime and the date serials of the wire format ('D' and 'G'): days, with
+    // Converts between DateTime and the date serials of the wire format (Date and DateTime): days, with
     // a fraction for the time of day, since 1899-12-30, counted straight through - as Julia's
     // encode_for_xl/decode_from_xl compute them.
     //

@@ -66,33 +66,31 @@ namespace CallFromExcel.AddIn
         private static readonly object PoolLock = new object();
         private static readonly Stack<Connection> Pool = new Stack<Connection>();
 
+        // A request's body is Julia code to evaluate (/eval), or a call in the wire format
+        // (WireFormat.cs); every reply but /ping's is in the wire format.
         private const string TextContentType = "text/plain; charset=utf-8";
-        // A body in the binary wire format (WireFormatBinary.cs): a call container from the
-        // add-in, or a binary array in Julia's reply. PROTOTYPE (experimental branch).
-        public const string BinaryContentType = "application/octet-stream";
+        private const string WireContentType = "application/octet-stream";
 
-        public static string Post(string payload, string path)
+        // Sends Julia code to evaluate; returns the reply, a message in the wire format.
+        public static byte[] Post(string expression, string path)
         {
-            JuliaReply reply = PostBytes(Encoding.UTF8.GetBytes(payload), TextContentType, path);
-            if (reply.Binary != null) throw new InvalidOperationException("Julia replied in the binary wire format to a text request");
-            return reply.Text;
+            return Post(new[] { Encoding.UTF8.GetBytes(expression) }, TextContentType, path);
         }
 
-        // Julia's reply: Text in the text wire format, or Binary (non-null) in the binary one.
-        public sealed class JuliaReply
+        // Sends a call: the pieces of its message (WireFormat.EncodeCall), one after the other.
+        public static byte[] Post(byte[][] message, string path)
         {
-            public string Text;
-            public byte[] Binary;
+            return Post(message, WireContentType, path);
         }
 
-        public static JuliaReply PostBytes(byte[] body, string contentType, string path)
+        private static byte[] Post(byte[][] body, string contentType, string path)
         {
             LastExposedVersion = null;
             LastHandleCount = null;
             LastTiming = null;
             int port = JuliaPort.GetJuliaPort();
             JuliaPort.CheckVersion(port);
-            if (TryPost(port, path, body, contentType, out JuliaReply result))
+            if (TryPost(port, path, body, contentType, out byte[] result))
             {
                 return result;
             }
@@ -121,7 +119,7 @@ namespace CallFromExcel.AddIn
         // False means Julia couldn't be reached on this port. A non-200 response is a real
         // error for the caller to see, so it throws instead, as does a request that Julia,
         // though reachable, drops without replying.
-        private static bool TryPost(int port, string path, byte[] body, string contentType, out JuliaReply result)
+        private static bool TryPost(int port, string path, byte[][] body, string contentType, out byte[] result)
         {
             Request request = BuildRequest(path, body, contentType, JuliaPort.TokenFor(port));
 
@@ -166,21 +164,21 @@ namespace CallFromExcel.AddIn
             return Finish(fresh, freshResponse, request.Length, out result);
         }
 
-        private static string DroppedRequestMessage(int requestBytes)
+        private static string DroppedRequestMessage(long requestBytes)
         {
             if (requestBytes < 1024 * 1024) return "Julia closed the connection without replying to this call. It may have stopped while running it: see its window.";
             return "Julia closed the connection without replying to this call, which sent it " + Megabytes(requestBytes) +
                 ". It may have refused a request that large, or stopped while running the call: see its window.";
         }
 
-        private static string RefusedRequestMessage(int statusCode, string reasonPhrase, int requestBytes)
+        private static string RefusedRequestMessage(int statusCode, string reasonPhrase, long requestBytes)
         {
             return "Julia's HTTP server refused this call" +
                 (requestBytes < 1024 * 1024 ? "" : ", which sent it " + Megabytes(requestBytes)) +
                 ": HTTP " + statusCode + " (" + reasonPhrase + ").";
         }
 
-        private static string Megabytes(int bytes)
+        private static string Megabytes(long bytes)
         {
             return (bytes / (1024.0 * 1024.0)).ToString("0.0", CultureInfo.InvariantCulture) + " MB";
         }
@@ -190,7 +188,7 @@ namespace CallFromExcel.AddIn
         private static bool VerifiedServer(Connection connection)
         {
             Response response;
-            if (!connection.TrySend(BuildRequest("/ping", new byte[0], TextContentType, JuliaPort.TokenFor(connection.Port)), out response)) return false;
+            if (!connection.TrySend(BuildRequest("/ping", new byte[0][], TextContentType, JuliaPort.TokenFor(connection.Port)), out response)) return false;
             return response.StatusCode == 200 && response.KeepAlive && FromServer(connection.Port, response);
         }
 
@@ -200,7 +198,7 @@ namespace CallFromExcel.AddIn
             return expected.Length > 0 && response.ServerToken == expected;
         }
 
-        private static bool Finish(Connection connection, Response response, int requestBytes, out JuliaReply result)
+        private static bool Finish(Connection connection, Response response, long requestBytes, out byte[] result)
         {
             if (response.StatusCode != 200 && response.StatusCode != WrongTokenStatus && !FromServer(connection.Port, response))
             {
@@ -227,28 +225,39 @@ namespace CallFromExcel.AddIn
                 // gets the message as it is.
                 throw new InvalidOperationException("HTTP " + response.StatusCode + " (" + response.ReasonPhrase + "): " + response.Body);
             }
-            result = new JuliaReply { Text = response.Body, Binary = response.BinaryBody };
+            if (response.Wire == null) throw new InvalidOperationException("Julia's reply is not in the wire format: " + response.Body);
+            result = response.Wire;
             LastExposedVersion = response.Exposed;
             LastHandleCount = response.Handles;
             LastTiming = response.Timing;
             return true;
         }
 
-        // A request's header and body, kept apart and written one after the other: copying a
-        // large body into one array with its header cost a ~200 MB allocation per big call.
+        // A request's header, then its body in pieces, written one after the other: copying a
+        // large body into one array cost a ~200 MB allocation per big call.
         private sealed class Request
         {
             public byte[] Header;
-            public byte[] Body;
-            public int Length { get { return Header.Length + Body.Length; } }
+            public byte[][] Body;
+            public long Length
+            {
+                get
+                {
+                    long n = Header.Length;
+                    foreach (byte[] piece in Body) n += piece.Length;
+                    return n;
+                }
+            }
         }
 
-        private static Request BuildRequest(string path, byte[] body, string contentType, string token)
+        private static Request BuildRequest(string path, byte[][] body, string contentType, string token)
         {
+            long length = 0;
+            foreach (byte[] piece in body) length += piece.Length;
             byte[] header = Encoding.ASCII.GetBytes(
                 "POST " + path + " HTTP/1.1\r\nHost: " + Host + "\r\nX-CallFromExcel-Token: " + token +
                 "\r\nContent-Type: " + contentType + "\r\nContent-Length: " +
-                body.Length.ToString(CultureInfo.InvariantCulture) + "\r\n\r\n");
+                length.ToString(CultureInfo.InvariantCulture) + "\r\n\r\n");
             return new Request { Header = header, Body = body };
         }
 
@@ -276,7 +285,7 @@ namespace CallFromExcel.AddIn
             public int StatusCode;
             public string ReasonPhrase;
             public string Body;
-            public byte[] BinaryBody;      // instead of Body, for a reply in the binary wire format
+            public byte[] Wire;            // instead of Body, for a reply in the wire format
             public bool KeepAlive;
             public string ServerToken = "";
             public string Exposed;
@@ -334,7 +343,7 @@ namespace CallFromExcel.AddIn
                 {
                     var sw = System.Diagnostics.Stopwatch.StartNew();
                     _stream.Write(request.Header, 0, request.Header.Length);
-                    if (request.Body.Length > 0) _stream.Write(request.Body, 0, request.Body.Length);
+                    foreach (byte[] piece in request.Body) _stream.Write(piece, 0, piece.Length);
                     double written = sw.Elapsed.TotalMilliseconds;
                     int headerEnd = -1;
                     while (headerEnd < 0)
@@ -395,7 +404,7 @@ namespace CallFromExcel.AddIn
                     else if (name.Equals("Connection", StringComparison.OrdinalIgnoreCase) && value.Equals("close", StringComparison.OrdinalIgnoreCase))
                         response.KeepAlive = false;
                     else if (name.Equals("Content-Type", StringComparison.OrdinalIgnoreCase))
-                        binary = value.Equals(BinaryContentType, StringComparison.OrdinalIgnoreCase);
+                        binary = value.Equals(WireContentType, StringComparison.OrdinalIgnoreCase);
                     else if (name.Equals(ServerTokenHeader, StringComparison.OrdinalIgnoreCase))
                         response.ServerToken = value;
                     else if (name.Equals(ExposedHeader, StringComparison.OrdinalIgnoreCase))
@@ -426,7 +435,7 @@ namespace CallFromExcel.AddIn
                     body = all.ToArray();
                     response.KeepAlive = false;
                 }
-                if (binary) response.BinaryBody = body; else response.Body = Encoding.UTF8.GetString(body);
+                if (binary) response.Wire = body; else response.Body = Encoding.UTF8.GetString(body);
                 return response;
             }
 
@@ -508,7 +517,7 @@ namespace CallFromExcel.AddIn
                 {
                     connection.SetReadTimeout(timeoutMs);
                     Response response;
-                    if (!connection.TrySend(BuildRequest("/ping", new byte[0], TextContentType, token), out response)) return false;
+                    if (!connection.TrySend(BuildRequest("/ping", new byte[0][], TextContentType, token), out response)) return false;
                     // A port file without a server token is from a CallFromExcel package older
                     // than this add-in, which doesn't send one: the session counts as running,
                     // so that JuliaLaunch, the About dialog and the ribbon report the version

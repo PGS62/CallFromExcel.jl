@@ -24,7 +24,7 @@ namespace CallFromExcel.AddIn.Bench
         {
             switch (name)
             {
-                // All Doubles: encoded as "V" in the current format.
+                // All Doubles: the message's slots are the numbers themselves.
                 case "doubles": return rnd.NextDouble();
                 // Column 1 text ids, the rest Doubles: encoded as "*" (a typical data table).
                 case "table": return j == 0 ? (object)("Item" + (i + 1).ToString("D7")) : rnd.NextDouble();

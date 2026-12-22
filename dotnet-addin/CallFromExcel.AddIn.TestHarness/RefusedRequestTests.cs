@@ -65,7 +65,7 @@ namespace CallFromExcel.AddIn.TestHarness
             {
                 WritePortFile(port);
                 JuliaPort.SetJuliaPort(port);
-                JuliaHttpClient.Post("*1,1;5,;" + (char)163 + "fake", "/call");
+                JuliaHttpClient.Post(WireFormat.EncodeCall("fake", new object[0], null), "/call");
                 message = "(no error)";
             }
             catch (Exception ex)

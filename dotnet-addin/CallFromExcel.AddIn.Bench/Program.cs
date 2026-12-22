@@ -103,7 +103,7 @@ namespace CallFromExcel.AddIn.Bench
 
         private static string Compare(object[,] expected, object actual)
         {
-            // object[,] in general; double[,] for a reply in "V" format.
+            // object[,] in general; double[,] for a reply of all Doubles.
             var a = actual as Array;
             if (a == null || a.Rank != 2) return "result is " + (actual == null ? "null" : actual.GetType().Name) + ", not a 2-D array";
             int m = expected.GetLength(0), n = expected.GetLength(1);

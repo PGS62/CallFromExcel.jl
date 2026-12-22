@@ -6,9 +6,9 @@
        screenshot showing JuliaPort.cs's internal GetJuliaPort/GetJuliaPortOrZero appearing in
        the formula-bar IntelliSense autocomplete. With this set, only methods actually carrying
        [ExcelFunction] (JuliaFunctions.cs's public API, JuliaCallDiag.cs's diagnostics) get
-       registered - everything else (FileUtils, Hex, JuliaExeLocation, JuliaHttpClient,
-       JuliaLaunch, JuliaLiteral, JuliaPort, WindowUtils, WireFormatDecode, WireFormatEncode,
-       Placeholder) stays purely internal, as intended. -->
+       registered - everything else (FileUtils, JuliaExeLocation, JuliaHttpClient,
+       JuliaLaunch, JuliaLiteral, JuliaPort, WindowUtils, WireFormat, Placeholder) stays purely
+       internal, as intended. -->
   <ExternalLibrary Path="CallFromExcel.AddIn.dll" ExplicitExports="true" LoadFromBytes="true" Pack="true" IncludePdb="false" />
 
   <!-- Embeds the IntelliSense display server (see src/AddIn.cs) so formula-bar IntelliSense

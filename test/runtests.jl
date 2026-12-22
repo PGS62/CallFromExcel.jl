@@ -50,6 +50,18 @@ sent(x) = CallFromExcel.decode_from_xl(CallFromExcel.encode_for_xl(x))
 sent_tag(x) = CallFromExcel.encode_for_xl(x)[25]
 # A single value's slot.
 sent_slot(x) = reinterpret(UInt64, CallFromExcel.encode_for_xl(x)[33:40])[1]
+# A vector indexed from 11, as an OffsetArray can be.
+struct OffsetVec{T} <: AbstractVector{T}
+    data::Vector{T}
+end
+Base.size(v::OffsetVec) = size(v.data)
+Base.axes(v::OffsetVec) = (11:10+length(v.data),)
+Base.getindex(v::OffsetVec, i::Int) = v.data[i-10]
+Base.IndexStyle(::Type{<:OffsetVec}) = IndexLinear()
+# Something whose text form (sent for a type Excel has no equivalent of) can't be made.
+struct NoShow end
+Base.show(::IO, ::MIME"text/plain", ::NoShow) = error("no show")
+
 # A Handle message, which only the add-in sends: the key as a string, retagged.
 function handle_message(key)
     b = CallFromExcel.encode_for_xl(key)
@@ -270,7 +282,14 @@ end
         bad = Any[1.0 for _ in 1:n]
         bad[end-3] = reshape([1.0], fill(1, 33)...)   # can't be sent (rank 33), in a late chunk
         @test_throws ArgumentError W.encode_for_xl(bad)
+        # A failure in a chunk's task is rethrown as itself, as for a small array.
+        bad[end-3] = NoShow()
+        @test_throws ErrorException W.encode_for_xl(bad)
     end
+
+    # An array whose indices don't start at 1 is read by its own indices.
+    @test sent(OffsetVec([1.0, 2.0, 3.0])) == [1.0, 2.0, 3.0]
+    @test sent(OffsetVec(["a", "b"])) == ["a", "b"]
 
     # A malformed message is refused with an ArgumentError, never misread.
     let good = W.encode_for_xl(Any[1.0, "abc", [2.0]])
@@ -287,6 +306,17 @@ end
         @test_throws ArgumentError W.decode_from_xl(set64(good, 41 + 8, 50 << 32))
         @test_throws ArgumentError W.decode_from_xl(set64(good, nested_slot, 5000 << 32))
         @test_throws ArgumentError W.decode_from_xl(set64(good, nested_slot, 3 | (64 << 32)))
+        # Nested values sharing bytes, which would let a small message decode to an enormous value.
+        let b = W.encode_for_xl(Any[[1.0], [2.0]])
+            slots = reinterpret(UInt64, b[41:56])     # rank 1: header 32, 2 tags padded to 8
+            shared = copy(b)
+            shared[49:56] = reinterpret(UInt8, [slots[1]])
+            @test_throws ArgumentError W.decode_from_xl(shared)
+            # A message in memory that isn't 8-byte aligned (as a Vector sliced from a buffer can be).
+            raw = Vector{UInt8}(undef, length(b) + 3)
+            raw[4:end] = b
+            @test GC.@preserve raw W.decode_from_xl(unsafe_wrap(Array, pointer(raw) + 3, length(b))) == Any[[1.0], [2.0]]
+        end
         # Nesting too deep.
         deep = Any[1.0]
         for _ in 1:70

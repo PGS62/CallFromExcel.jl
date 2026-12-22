@@ -53,8 +53,8 @@ namespace CallFromExcel.AddIn
         // pieces to send one after the other - the call's own message, then each array or
         // dictionary argument's message - so a big argument is never copied into a new array.
         // map converts each element of an array argument first (see Encode); the arguments
-        // themselves are the caller's to convert.
-        public static byte[][] EncodeCall(string function, object[] args, Func<object, object> map)
+        // themselves are the caller's to convert. threads: see Encode.
+        public static byte[][] EncodeCall(string function, object[] args, Func<object, object> map, bool threads = true)
         {
             var elements = new object[1 + args.Length];
             elements[0] = function;
@@ -64,7 +64,7 @@ namespace CallFromExcel.AddIn
                 object v = args[i];
                 if (IsNestedValue(v))
                 {
-                    byte[] message = Encode(v, map);
+                    byte[] message = Encode(v, map, threads);
                     nested.Add(message);
                     elements[i + 1] = new PreEncoded(message);
                 }
@@ -73,7 +73,7 @@ namespace CallFromExcel.AddIn
                     elements[i + 1] = v;
                 }
             }
-            byte[] outer = EncodeElements(new Flat(elements), elements.Length, new long[] { elements.Length }, null, true);
+            byte[] outer = EncodeElements(new Flat(elements), elements.Length, new long[] { elements.Length }, null, true, false);
             var pieces = new byte[1 + nested.Count][];
             pieces[0] = outer;
             for (int i = 0; i < nested.Count; i++) pieces[i + 1] = nested[i];
@@ -81,14 +81,16 @@ namespace CallFromExcel.AddIn
         }
 
         // Encodes value as one message. map (or null) converts every value first - the value
-        // itself, and each element of an array - e.g. a worksheet's blank cell to null.
-        public static byte[] Encode(object value, Func<object, object> map = null)
+        // itself, and each element of an array - e.g. a worksheet's blank cell to null. threads:
+        // whether a big array may be encoded in parallel - not for one that may hold COM objects
+        // (a VBA array of Scripting.Dictionary...), which only the thread that has them may use.
+        public static byte[] Encode(object value, Func<object, object> map = null, bool threads = true)
         {
             if (map != null) value = map(value);
             var arr = value as Array;
-            if (arr != null) return EncodeArray(arr, map);
-            if (value is JuliaDictionary || IsComDictionary(value)) return EncodeDictionary(value, map);
-            return EncodeElements(new Flat(new[] { value }), 1, new long[0], null, false);
+            if (arr != null) return EncodeArray(arr, map, threads);
+            if (value is JuliaDictionary || IsComDictionary(value)) return EncodeDictionary(value, map, threads);
+            return EncodeElements(new Flat(new[] { value }), 1, new long[0], null, false, false);
         }
 
         private static bool IsNestedValue(object v)
@@ -103,7 +105,7 @@ namespace CallFromExcel.AddIn
             return v != null && v.GetType().IsCOMObject;
         }
 
-        private static byte[] EncodeArray(Array arr, Func<object, object> map)
+        private static byte[] EncodeArray(Array arr, Func<object, object> map, bool threads)
         {
             int rank = arr.Rank;
             if (rank > MaxRank) throw new NotSupportedException("Cannot send arrays with more than " + MaxRank + " dimensions");
@@ -130,7 +132,7 @@ namespace CallFromExcel.AddIn
             if (a2 != null && lb[0] == 0 && lb[1] == 0) source = new Matrix(a2);
             else if (arr is object[]) source = new Flat((object[])arr);
             else source = new Flat(Flatten(arr, lb, dims));
-            return EncodeElements(source, n, wireDims, map, false);
+            return EncodeElements(source, n, wireDims, map, false, threads);
         }
 
         private static object[] Flatten(Array arr, int[] lb, long[] dims)
@@ -152,7 +154,7 @@ namespace CallFromExcel.AddIn
         }
 
         // A dictionary: rank 0, its keys and values alternating in a nested rank-1 array.
-        private static byte[] EncodeDictionary(object dict, Func<object, object> map)
+        private static byte[] EncodeDictionary(object dict, Func<object, object> map, bool threads)
         {
             var kv = new List<object>();
             var jd = dict as JuliaDictionary;
@@ -182,7 +184,7 @@ namespace CallFromExcel.AddIn
                     }
                 }
             }
-            byte[] inner = Encode(kv.ToArray(), map);
+            byte[] inner = Encode(kv.ToArray(), map, threads);
             byte[] b = Alloc(new long[0], 1, 0, inner.Length);
             int s = Offsets(0, 1, 0, out int c, out int blobs);
             b[24] = TagDict;
@@ -232,11 +234,11 @@ namespace CallFromExcel.AddIn
         // nested bytes; pass 2 adds each chunk's start to its strings' and nested values' offsets,
         // and writes them. nestedAfter: the nested messages (PreEncoded) are sent after this
         // message rather than copied into it (EncodeCall), with nblob still counting them.
-        private static byte[] EncodeElements(Elements source, int n, long[] dims, Func<object, object> map, bool nestedAfter)
+        private static byte[] EncodeElements(Elements source, int n, long[] dims, Func<object, object> map, bool nestedAfter, bool threads)
         {
             var tags = new byte[n];
             var slots = new long[n];
-            int nc = Chunks(n);
+            int nc = threads ? Chunks(n) : 1;
             var chunkChars = new long[nc];
             var chunkBlob = new long[nc];
             var kept = new Kept[nc];
@@ -275,7 +277,7 @@ namespace CallFromExcel.AddIn
                         }
                         else if (tag == TagNested)
                         {
-                            byte[] message = v is PreEncoded ? ((PreEncoded)v).Message : Encode(v, map);
+                            byte[] message = v is PreEncoded ? ((PreEncoded)v).Message : Encode(v, map, threads);
                             keep.Values[k] = message;
                             slot = blob | ((long)message.Length << 32);
                             blob += message.Length;   // a message's length is a multiple of 8
@@ -527,12 +529,29 @@ namespace CallFromExcel.AddIn
             }
             r.N = (int)n;
             if (r.NChars < 0 || r.NChars > uint.MaxValue || r.NBlob < 0 || r.NBlob > uint.MaxValue) Malformed("section sizes");
-            r.Tags = start + 24 + 8 * r.Rank;
-            r.Slots = r.Tags + Pad8(r.N);
-            r.Chars = r.Slots + 8 * r.N;
-            long blobs = r.Chars + Pad8(2 * r.NChars);
+            long tags = start + 24 + 8L * r.Rank;
+            long slots = tags + Pad8((long)r.N);
+            long chars = slots + 8L * r.N;
+            long blobs = chars + Pad8(2 * r.NChars);
             if (blobs + r.NBlob != start + (long)len) Malformed("length does not match its sections");
+            r.Tags = (int)tags;
+            r.Slots = (int)slots;
+            r.Chars = (int)chars;
             r.Blobs = (int)blobs;
+
+            // The nested values (and an integer range's three Int64s) must fill the blobs one after
+            // another, in element order, as both encoders write them - so that no two share bytes,
+            // which would let a small message decode to an enormous value.
+            long pos = 0;
+            for (int k = 0; k < r.N; k++)
+            {
+                byte tag = r.Tag(k);
+                if (tag != TagNested && tag != TagDict && tag != TagIntRange) continue;
+                long slot = r.Slot(k);
+                if ((long)((ulong)slot & 0xFFFFFFFFUL) != pos) Malformed("nested values out of order");
+                pos += Pad8((long)((ulong)slot >> 32));
+            }
+            if (pos != r.NBlob) Malformed("nested values that don't fill their section");
             return r;
         }
 

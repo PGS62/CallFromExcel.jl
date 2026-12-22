@@ -366,6 +366,9 @@ namespace CallFromExcel.AddIn.TestHarness
             Refused("nested misaligned", WithInt64(good, 56, 3L | (64L << 32)));
             byte[] range = RangeMessage(0, 1, 1);
             Refused("range of length 0", range);
+            // Two nested values sharing bytes, which would let a small message decode to an enormous one.
+            byte[] two = WireFormat.Encode(new object[] { new object[] { 1.0 }, new object[] { 2.0 } });
+            Refused("nested values sharing bytes", WithInt64(two, 48, BitConverter.ToInt64(two, 40)));
         }
 
         private static void Refused(string label, byte[] b)

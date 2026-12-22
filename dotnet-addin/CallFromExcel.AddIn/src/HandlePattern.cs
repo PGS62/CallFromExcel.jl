@@ -40,7 +40,7 @@ namespace CallFromExcel.AddIn
         }
 
         // value with each handle string replaced by a JuliaHandleRef, which the encoder sends
-        // as the wire type "O<id>@<session>". For the COM server's arguments: strings,
+        // as a wire-format Handle "<id>@<session>". For the COM server's arguments: strings,
         // arrays of Variants (any rank and lower bounds) and arrays nested in them. Arrays
         // are changed in place - COM marshals a VBA array, and Range.Value2 returns, a fresh
         // copy. Typed arrays (Double, String...) are left alone: a handle in a VBA String
@@ -83,7 +83,7 @@ namespace CallFromExcel.AddIn
         }
     }
 
-    // A handle argument, sent to Julia as the wire-format type "O<id>@<session>". Here rather
+    // A handle argument, sent to Julia as a wire-format Handle "<id>@<session>". Here rather
     // than in JuliaHandles.cs so the COM server can use it without Excel-DNA's types.
     public sealed class JuliaHandleRef
     {

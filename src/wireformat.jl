@@ -16,7 +16,8 @@ A value is encoded as one "message", all integers little-endian:
          C   UInt16    chars[1..nchars]: the strings' UTF-16 code units, end to end; then zero bytes up
                        to a multiple of 8
          B   UInt8     blobs[1..nblob]: values nested in this one, each a whole message starting at a
-                       multiple of 8 (or, for an integer range, three Int64s)
+                       multiple of 8 (or, for an integer range, three Int64s), one after another in
+                       the order of the elements they belong to, filling the section
 
 Arrays are column-major. An element's tag says its type, and its slot holds it:
 
@@ -96,11 +97,18 @@ _nchunks(n::Int) = Threads.nthreads() == 1 || n < PAR_MIN ? 1 : cld(n, CHUNK)
 _chunk(n::Int, nc::Int, c::Int) = (div((c - 1) * n, nc) + 1):div(c * n, nc)
 
 # f(c, range) for each chunk c of the nc chunks of 1:n, in parallel when nc > 1. A failure in a chunk
-# surfaces as a CompositeException.
+# is rethrown as itself, as it would be with one chunk, not wrapped in the tasks' exceptions.
 function _tforeach(f, nc::Int, n::Int)
     nc == 1 && return (f(1, 1:n); nothing)
-    @sync for c in 1:nc
-        Threads.@spawn f(c, _chunk(n, nc, c))
+    try
+        @sync for c in 1:nc
+            Threads.@spawn f(c, _chunk(n, nc, c))
+        end
+    catch e
+        if e isa CompositeException && !isempty(e.exceptions) && first(e.exceptions) isa TaskFailedException
+            throw(first(e.exceptions).task.exception)
+        end
+        rethrow()
     end
     nothing
 end
@@ -135,7 +143,19 @@ function encode_for_xl(x::AbstractArray)
         end
         return b
     end
-    _encode_elements(IndexStyle(x) isa IndexLinear ? x : collect(x), size(x))
+    # Read by linear index 1:n - so copied first unless it is indexed that way already (not, e.g., an
+    # OffsetArray, whose indices start elsewhere).
+    linear = IndexStyle(x) isa IndexLinear && !Base.has_offset_axes(x)
+    _encode_elements(linear ? x : _column_major(x), size(x))
+end
+
+# x's elements in a Vector, in column-major order, whatever x's indices.
+function _column_major(x::AbstractArray)
+    v = Vector{eltype(x)}(undef, length(x))
+    for (i, e) in enumerate(x)
+        v[i] = e
+    end
+    v
 end
 
 # A range of integers is sent as just its length, first value and step, so that 1:1000000 takes a few
@@ -203,16 +223,19 @@ function _encode_elements(xs, dims::Tuple)
     nc = _nchunks(n)
     chunk_nchars = zeros(Int, nc)
     chunk_nblob = zeros(Int, nc)
-    converted = [Dict{Int,Any}() for _ in 1:nc]
+    converted = Vector{Any}(nothing, nc)   # per chunk: nothing, or each element's conversion (or nothing)
     bad = Vector{Any}(nothing, nc)
     _tforeach(nc, n) do c, r
         m = 0
         k = 0
-        conv = converted[c]
+        conv = nothing
         @inbounds for i in r
             v = xs[i]
             w = _lower(v)
-            w === v || (conv[i] = w)
+            if w !== v
+                conv === nothing && (conv = converted[c] = Vector{Any}(nothing, length(r)))
+                conv[i-first(r)+1] = w
+            end
             if w isa _Unsendable
                 bad[c] = w.T
                 return
@@ -240,11 +263,13 @@ function _encode_elements(xs, dims::Tuple)
         pblobs = pointer(b, bpos + 1)
         _tforeach(nc, n) do c, r
             ci = char_bases[c]
+            cend = char_bases[c+1]
             bi = blob_bases[c]
             conv = converted[c]
             @inbounds for i in r
-                w = isempty(conv) ? xs[i] : get(conv, i, xs[i])
-                tg, sl, ci, bi = _write!(pchars, ci, pblobs, bi, w)
+                u = conv === nothing ? nothing : conv[i-first(r)+1]
+                w = u === nothing ? xs[i] : u
+                tg, sl, ci, bi = _write!(pchars, ci, cend, pblobs, bi, w)
                 unsafe_store!(ptags + i, tg)
                 unsafe_store!(pslots + 8i, sl)
             end
@@ -345,10 +370,12 @@ _nonfinite_error(f::AbstractFloat) = UInt64(isnan(f) ? 2042 : 2036)
 
 # (tag, slot, new chars position, new blobs position) for lowered element w. A string's code units
 # are written at pchars + 2ci, a nested message at pblobs + bi.
-@inline function _write!(pchars::Ptr{UInt16}, ci::Int, pblobs::Ptr{UInt8}, bi::Int, w)
+@inline function _write!(pchars::Ptr{UInt16}, ci::Int, cend::Int, pblobs::Ptr{UInt8}, bi::Int, w)
     if w isa Float64
         isfinite(w) ? (TAG_DOUBLE, reinterpret(UInt64, w), ci, bi) : (TAG_ERROR, _nonfinite_error(w), ci, bi)
     elseif w isa String
+        # The space was counted in pass 1: an array whose elements changed since mustn't overrun it.
+        ci + _utf16_length(w) <= cend || throw(ArgumentError("An array's elements changed while it was being sent"))
         len = _write_utf16!(pchars + 2ci, w)
         (TAG_STRING, UInt64(ci) | (UInt64(len) << 32), ci + len, bi)
     elseif w isa Bool
@@ -443,7 +470,9 @@ element has the same type, e.g. `Matrix{Float64}`, otherwise `Array{Any}`), a di
 value. An object handle decodes to the object it refers to. Throws an `ArgumentError` for a malformed
 message. Inverse of `encode_for_xl`.
 """
-decode_from_xl(b::Vector{UInt8}) = _decode(b, 0, length(b), 1)
+decode_from_xl(b::Vector{UInt8}) =
+    # The slots are read as UInt64s in place, which needs b's memory 8-byte aligned (a new Vector's is).
+    _decode(UInt(pointer(b)) % 8 == 0 ? b : copy(b), 0, length(b), 1)
 
 is_wire_message(b::AbstractVector{UInt8}) = length(b) >= 24 && all(b[k] == WIRE_MAGIC[k] for k in 1:4)
 
@@ -487,6 +516,17 @@ function _decode(b::Vector{UInt8}, start::Int, len::Int, depth::Int)
         tags = unsafe_wrap(Array, p + t, n)
         slots = unsafe_wrap(Array, Ptr{UInt64}(p + s), n)
         chars = unsafe_wrap(Array, Ptr{UInt16}(p + c), Int(nchars))
+        # The nested values (and an integer range's three Int64s) must fill the blobs one after
+        # another, in element order, as encode_for_xl and the add-in write them - so that no two
+        # share bytes, which would let a small message decode to an enormous value.
+        pos = 0
+        @inbounds for i in 1:n
+            if tags[i] in (TAG_NESTED, TAG_DICT, TAG_INTRANGE)
+                Int(slots[i] % UInt32) == pos || _malformed("nested values out of order")
+                pos += _pad8(Int(slots[i] >> 32))
+            end
+        end
+        pos == nblob || _malformed("nested values that don't fill their section")
         m = _Message(b, tags, slots, chars, start + bl, Int(nblob), depth)
         rank == 0 ? _decode_single(m) : _decode_array(m, dims)
     end
@@ -562,8 +602,8 @@ function _decode_array(m::_Message, dims::NTuple{N,Int}) where {N}
             out[i] = _element(m, m.tags[i], m.slots[i])
         end
     end
-    # Every element the same type (all Bool, say): typed, as for Float64 and String above.
-    count(>(0), counts) == 1 ? _maybe_typed(out) : out
+    # Every element the same type (all Bool, or handles to Float64s mixed with Doubles): typed.
+    _maybe_typed(out)
 end
 
 @inline function _element(m::_Message, tg::UInt8, sl::UInt64)

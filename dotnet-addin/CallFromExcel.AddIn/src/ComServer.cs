@@ -409,7 +409,8 @@ namespace CallFromExcel.AddIn
                 object value = RangeToValue(args[i]);
                 values[i] = !mapHandles && value is string ? value : HandlePattern.MapHandles(value);
             }
-            return WireFormat.EncodeCall(juliaFunction, values, null);
+            // On this thread: VBA's arrays can hold COM objects (Scripting.Dictionary).
+            return WireFormat.EncodeCall(juliaFunction, values, null, threads: false);
         }
 
         // How a reply is decoded for VBA: errors become VBA error Variants, Empty null.

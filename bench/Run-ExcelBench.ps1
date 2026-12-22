@@ -200,7 +200,11 @@ try {
                     $ms = $m.values | ForEach-Object { if ($_ -match "julia:.*\b$part=([0-9.]+)") { [double]$matches[1] } }
                     $row["$($t)_jl_$part"] = Get-Median $ms
                 }
-                # HTTP time not spent in Julia's handler: transfer both ways + HTTP.jl's own work.
+                # The add-in's side of the request (JuliaHttpClient.LastClientTiming), after "client:".
+                foreach ($part in "write", "wait", "read") {
+                    $ms = $m.values | ForEach-Object { if ($_ -match "client:.*\b$part=([0-9.]+)") { [double]$matches[1] } }
+                    $row["$($t)_cl_$part"] = Get-Median $ms
+                }                # HTTP time not spent in Julia's handler: transfer both ways + HTTP.jl's own work.
                 $tr = $m.values | ForEach-Object {
                     if ($_ -match "http=([0-9.]+)ms" ) { $h = [double]$matches[1]; if ($_ -match "handler=([0-9.]+)") { $h - [double]$matches[1] } }
                 }

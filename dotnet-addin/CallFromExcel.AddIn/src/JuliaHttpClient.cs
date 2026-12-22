@@ -58,6 +58,11 @@ namespace CallFromExcel.AddIn
         public static string LastTiming { get; private set; }
         private const string TimingHeader = "X-CallFromExcel-Timing";
 
+        // The add-in's side of the last request sent (ms): writing the request to the socket
+        // (which waits on Julia reading it), waiting for the reply's headers (Julia's handler,
+        // and the start of its reply), and reading the reply's body. For JuliaCallDiagTimed.
+        public static string LastClientTiming { get; private set; }
+
         private static readonly object PoolLock = new object();
         private static readonly Stack<Connection> Pool = new Stack<Connection>();
 
@@ -118,7 +123,7 @@ namespace CallFromExcel.AddIn
         // though reachable, drops without replying.
         private static bool TryPost(int port, string path, byte[] body, string contentType, out JuliaReply result)
         {
-            byte[] request = BuildRequest(path, body, contentType, JuliaPort.TokenFor(port));
+            Request request = BuildRequest(path, body, contentType, JuliaPort.TokenFor(port));
 
             // A pooled connection may have been closed by a Julia that has since exited (or
             // been replaced by a new session on the same port). That shows up as a failure
@@ -229,16 +234,22 @@ namespace CallFromExcel.AddIn
             return true;
         }
 
-        private static byte[] BuildRequest(string path, byte[] body, string contentType, string token)
+        // A request's header and body, kept apart and written one after the other: copying a
+        // large body into one array with its header cost a ~200 MB allocation per big call.
+        private sealed class Request
+        {
+            public byte[] Header;
+            public byte[] Body;
+            public int Length { get { return Header.Length + Body.Length; } }
+        }
+
+        private static Request BuildRequest(string path, byte[] body, string contentType, string token)
         {
             byte[] header = Encoding.ASCII.GetBytes(
                 "POST " + path + " HTTP/1.1\r\nHost: " + Host + "\r\nX-CallFromExcel-Token: " + token +
                 "\r\nContent-Type: " + contentType + "\r\nContent-Length: " +
                 body.Length.ToString(CultureInfo.InvariantCulture) + "\r\n\r\n");
-            var request = new byte[header.Length + body.Length];
-            Buffer.BlockCopy(header, 0, request, 0, header.Length);
-            Buffer.BlockCopy(body, 0, request, header.Length, body.Length);
-            return request;
+            return new Request { Header = header, Body = body };
         }
 
         private static Connection Rent(int port)
@@ -315,13 +326,16 @@ namespace CallFromExcel.AddIn
 
             // False if the connection failed before any of the response arrived. A failure
             // after that closes the connection and throws.
-            public bool TrySend(byte[] request, out Response response)
+            public bool TrySend(Request request, out Response response)
             {
                 response = null;
                 int filled = 0;
                 try
                 {
-                    _stream.Write(request, 0, request.Length);
+                    var sw = System.Diagnostics.Stopwatch.StartNew();
+                    _stream.Write(request.Header, 0, request.Header.Length);
+                    if (request.Body.Length > 0) _stream.Write(request.Body, 0, request.Body.Length);
+                    double written = sw.Elapsed.TotalMilliseconds;
                     int headerEnd = -1;
                     while (headerEnd < 0)
                     {
@@ -335,7 +349,11 @@ namespace CallFromExcel.AddIn
                         filled += n;
                         headerEnd = IndexOfHeaderEnd(_buffer, filled);
                     }
+                    double headers = sw.Elapsed.TotalMilliseconds;
                     response = ParseResponse(filled, headerEnd);
+                    double body = sw.Elapsed.TotalMilliseconds;
+                    LastClientTiming = string.Format(CultureInfo.InvariantCulture, "write={0:0.0} wait={1:0.0} read={2:0.0}",
+                        written, headers - written, body - headers);
                     return true;
                 }
                 catch (Exception ex) when ((ex is IOException || ex is SocketException) && filled == 0)

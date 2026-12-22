@@ -128,7 +128,8 @@ namespace CallFromExcel.AddIn
             // Then Julia's own timing (ms) of the same request: "julia: body=... decode=... call=...
             // encode=... gc=... handler=...". http less handler is transfer + HTTP.jl's overhead.
             return (binary ? "binary" : "text") + ": encode=" + encodeMs.ToString("0.0") + "ms http=" + httpMs.ToString("0.0") + "ms decode=" + decodeMs.ToString("0.0") + "ms" +
-                " | julia: " + (JuliaHttpClient.LastTiming ?? "(none)");
+                " | julia: " + (JuliaHttpClient.LastTiming ?? "(none)") +
+                " | client: " + (JuliaHttpClient.LastClientTiming ?? "(none)");
         }
 
         [ExcelFunction(IsHidden = true, Description = "Diagnostic (binary wire format prototype): \"binary\" or \"text\" sets the wire format JuliaCall uses; returns the one in use.")]

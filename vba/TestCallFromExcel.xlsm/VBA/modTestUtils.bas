@@ -25,20 +25,15 @@ Private Type TBytes8
     B(0 To 7) As Byte
 End Type
 
-' Differs from the original (vba\JuliaExcel.xlam\VBA\modPrivateMethods.bas): the old
-' convention was that an internal error returns as a string starting with "#" and ending
-' with "!" (see ReThrow below) - the trailing "!" let ThrowIfError tell an internal error
-' apart from a genuine Excel error value that happens to start with "#" (such as "#N/A",
-' which does not end "!"). The new C# add-in's error returns ("#" & exception message) do
-' not follow that convention, so this checks only the "#" prefix. This is safe here because
-' every function this is used against (JuliaCall/JuliaEval/.../JuliaCallVBA/JuliaEvalVBA/...
-' via ComServer) never legitimately returns a plain string starting with "#" as a successful
-' result - genuine Excel error values (CVErr) are a different VBA type (vbError), not a
-' string, so they are never affected by this check either way.
+' An internal error returns as a string starting with "#" and ending with "!" (see ReThrow
+' below), the convention the add-in's worksheet functions follow too. The trailing "!" tells
+' an internal error apart from a string that merely starts with "#" (such as "#N/A", which
+' does not end "!"). Genuine Excel error values (CVErr) are a different VBA type (vbError),
+' not a string, so this check never affects them.
 Function ThrowIfError(Data As Variant)
 1         ThrowIfError = Data
 2         If VarType(Data) = vbString Then
-3             If Left$(Data, 1) = "#" Then
+3             If Left$(Data, 1) = "#" And Right$(Data, 1) = "!" Then
 4                 Throw CStr(Data)
 5             End If
 6         End If

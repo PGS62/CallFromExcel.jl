@@ -65,7 +65,7 @@ From Julia to a worksheet, or to VBA:
 |[`ExcelError`](@ref)|The error value|The error value (as `CVErr` gives)|
 |A vector, `Tuple` or range such as `1:10`|A column|A column (a two-dimensional array); a one-dimensional array from the functions ending in `VBA`|
 |A matrix|A range of the same shape|A two-dimensional array|
-|An array of three or more dimensions|Refused: the call fails|An array of up to 9 dimensions, from the functions ending in `VBA`; otherwise refused|
+|An array of three or more dimensions|Refused: the call fails|An array of up to 32 dimensions, from the functions ending in `VBA`; otherwise refused|
 |An array of arrays|Refused|An array of arrays, from the functions ending in `VBA`; otherwise refused|
 |`Dict`|Refused|A `Scripting.Dictionary`, from the functions ending in `VBA`; otherwise refused|
 |`DataFrame`|A range: a header row of column names above the columns|The same, as a two-dimensional array|

@@ -600,7 +600,8 @@ function srv_call_inner(payload::Union{String,Vector{UInt8}}; named_args::Bool=f
                       _encode_failure(last_answer)
     t_encoded = _timing_now()
     _call_timing[] = string("decode=", _timing_ms(t_start, t_decoded), " call=", _timing_ms(t_decoded, t_called),
-        " encode=", _timing_ms(t_called, t_encoded), " gc=", _timing_gc_ms(t_start, t_encoded))
+        " encode=", _timing_ms(t_called, t_encoded), " gc=", _timing_gc_ms(t_start, t_encoded),
+        " ", _bin_encode_phases[])
     reply
 end
 
@@ -817,12 +818,16 @@ _text_response(s::String, timing::String="") = HTTP.Response(200, ["Content-Type
 # 10M strings); the collection itself took ~0.14 s. One pending at a time.
 const _IDLE_GC_BYTES = 16 * 2^20
 const _idle_gc_pending = Threads.Atomic{Bool}(false)
+# :young (GC.gc(false)), :full (GC.gc(true)) or :off - for comparing them (bench/Run-ExcelBench.ps1
+# sets it through JuliaEval).
+const _idle_gc_mode = Ref(:young)
 function _schedule_idle_gc()
+    _idle_gc_mode[] === :off && return
     Threads.atomic_xchg!(_idle_gc_pending, true) && return
     Threads.@spawn begin
         try
             sleep(0.25)
-            GC.gc(false)
+            GC.gc(_idle_gc_mode[] === :full)
         finally
             _idle_gc_pending[] = false
         end

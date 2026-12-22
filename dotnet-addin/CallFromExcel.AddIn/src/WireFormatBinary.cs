@@ -155,9 +155,11 @@ namespace CallFromExcel.AddIn
         // run on Excel's main thread, which waits here; the workers never touch Excel.
         private const int ParallelMin = 100000;
 
+        // Chunks of ~100,000 elements, not one per processor, so that free threads take on the
+        // remaining chunks while other programs hold some cores.
         private static int Chunks(int n)
         {
-            return n < ParallelMin ? 1 : Math.Max(1, Math.Min(Environment.ProcessorCount, (n + 49999) / 50000));
+            return n < ParallelMin || Environment.ProcessorCount == 1 ? 1 : (n + 99999) / 100000;
         }
 
         private static void ForEachChunk(int nc, int n, Action<int, int, int> body)

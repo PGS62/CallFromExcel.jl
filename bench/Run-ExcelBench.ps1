@@ -15,7 +15,10 @@
 #   echo      =JuliaDiagEcho(range)           input + output conversion + spill, no encoding, no Julia
 #   replay    =JuliaDiagReplay()              Excel-DNA's object[,] -> XLOPER conversion + spill, no
 #                                             input (the array is kept beforehand by JuliaDiagStore)
-#   diag_<format>       (one per -Formats entry: JuliaDiagSetWireFormat picks the wire format)
+#   diag_<variant>      (one per -Formats entry: a wire format, picked by JuliaDiagSetWireFormat,
+#                        then optionally -fullgc or -nogc: Julia's collection after big calls,
+#                        young by default; and -encgc: collections allowed during Julia's binary
+#                        encode - e.g. -Formats text,binary,binary-fullgc,binary-encgc)
 #             =JuliaCallDiagTimed(f, range)   input + JuliaCall's encode/HTTP/decode, which it reports
 #                                             (encode, http, decode), then Julia's own timing (_jl_body,
 #                                             _jl_decode, _jl_call, _jl_encode, _jl_gc, _jl_handler) and
@@ -175,10 +178,20 @@ try {
         $bottomRight = Retry { $data.Range("$([char](64 + $Cols))$Rows").Value2 }
         foreach ($t in $tests.Keys) {
             Step "$t"
-            if ($t -match "_(\w+)$") {
-                $f = $matches[1]
+            if ($t -match "^(diag|juliacall)_(.+)$") {
+                # A variant: a wire format, then optionally -fullgc or -nogc for Julia's collection
+                # after big calls (CallFromExcel._idle_gc_mode; young by default).
+                $variant = $matches[2]
+                $f = $variant.Split("-")[0]
+                $gc = if ($variant -match "-fullgc") { "full" } elseif ($variant -match "-nogc") { "off" } else { "young" }
                 $set = Retry { $excel.Evaluate("JuliaDiagSetWireFormat(""$f"")") }
                 if ($set -ne $f) { throw "JuliaDiagSetWireFormat(""$f"") returned $set" }
+                $setGc = Retry { $excel.Evaluate("JuliaEval(""begin CallFromExcel._idle_gc_mode[] = :$gc; string(CallFromExcel._idle_gc_mode[]) end"")") }
+                if ($setGc -ne $gc) { throw "setting CallFromExcel._idle_gc_mode to :$gc returned $setGc" }
+                # -encgc: collections allowed during the binary encode (CallFromExcel._encode_gc_off).
+                $encOff = if ($variant -match "-encgc") { "false" } else { "true" }
+                $setEnc = Retry { $excel.Evaluate("JuliaEval(""begin CallFromExcel._encode_gc_off[] = $encOff; string(CallFromExcel._encode_gc_off[]) end"")") }
+                if ($setEnc -ne $encOff) { throw "setting CallFromExcel._encode_gc_off to $encOff returned $setEnc" }
             }
             if ($t -eq "replay") {
                 # Setup, not timed: JuliaDiagStore keeps the converted argument for JuliaDiagReplay.
@@ -196,15 +209,16 @@ try {
                     $row["$($t)_$part"] = Get-Median $ms
                 }
                 # Julia's own timing of the request (X-CallFromExcel-Timing), after "julia:".
-                foreach ($part in "body", "decode", "call", "encode", "gc", "handler") {
-                    $ms = $m.values | ForEach-Object { if ($_ -match "julia:.*\b$part=([0-9.]+)") { [double]$matches[1] } }
+                foreach ($part in "body", "decode", "call", "encode", "gc", "count", "alloc", "write", "handler") {
+                    $ms = $m.values | ForEach-Object { if ($_ -match "julia:[^|]*\b$part=([0-9.]+)") { [double]$matches[1] } }
                     $row["$($t)_jl_$part"] = Get-Median $ms
                 }
                 # The add-in's side of the request (JuliaHttpClient.LastClientTiming), after "client:".
                 foreach ($part in "write", "wait", "read") {
                     $ms = $m.values | ForEach-Object { if ($_ -match "client:.*\b$part=([0-9.]+)") { [double]$matches[1] } }
                     $row["$($t)_cl_$part"] = Get-Median $ms
-                }                # HTTP time not spent in Julia's handler: transfer both ways + HTTP.jl's own work.
+                }
+                # HTTP time not spent in Julia's handler: transfer both ways + HTTP.jl's own work.
                 $tr = $m.values | ForEach-Object {
                     if ($_ -match "http=([0-9.]+)ms" ) { $h = [double]$matches[1]; if ($_ -match "handler=([0-9.]+)") { $h - [double]$matches[1] } }
                 }

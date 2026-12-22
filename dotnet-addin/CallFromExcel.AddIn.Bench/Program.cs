@@ -31,7 +31,6 @@ namespace CallFromExcel.AddIn.Bench
 
         private static int Main(string[] args)
         {
-            if (args.Length >= 2 && args[0] == "gcexp") return GcExperiment.Run(args[1], args.Length > 2 ? args[2] : "text");
             if (args.Length < 2 || (args[0] != "encode" && args[0] != "decode"))
             {
                 Console.Error.WriteLine("usage: Bench.exe encode|decode <dir> [rows] [cols] [runs]");

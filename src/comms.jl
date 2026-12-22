@@ -600,8 +600,7 @@ function srv_call_inner(payload::Union{String,Vector{UInt8}}; named_args::Bool=f
                       _encode_failure(last_answer)
     t_encoded = _timing_now()
     _call_timing[] = string("decode=", _timing_ms(t_start, t_decoded), " call=", _timing_ms(t_decoded, t_called),
-        " encode=", _timing_ms(t_called, t_encoded), " gc=", _timing_gc_ms(t_start, t_encoded),
-        " ", _bin_encode_phases[])
+        " encode=", _timing_ms(t_called, t_encoded), " gc=", _timing_gc_ms(t_start, t_encoded))
     reply
 end
 
@@ -696,7 +695,6 @@ function start_server(start::Int=2700)
                                                   "Unknown CallFromExcel endpoint $(req.target)")
                     timing = string("body=", _timing_ms(t_received, t_body), " ", _call_timing[],
                                     " handler=", _timing_ms(t_received, _timing_now()))
-                    (sizeof(body) > _IDLE_GC_BYTES || sizeof(result) > _IDLE_GC_BYTES) && _schedule_idle_gc()
                     result isa Vector{UInt8} ? _binary_response(result, timing) : _text_response(result, timing)
                 catch e
                     HTTP.Response(500, ["X-CallFromExcel-Server" => server_token[]], sprint(showerror, e))
@@ -809,31 +807,6 @@ _text_response(s::String, timing::String="") = HTTP.Response(200, ["Content-Type
     "Content-Length" => string(ncodeunits(s)), "X-CallFromExcel-Server" => server_token[],
     "X-CallFromExcel-Exposed" => exposed_version(), "X-CallFromExcel-Handles" => string(handle_count()),
     "X-CallFromExcel-Timing" => timing], s)
-
-# After a call that moved a lot of data (PROTOTYPE, experimental branch): a young-generation
-# collection a moment later, normally once the reply has been sent and Excel is busy showing it,
-# rather than during the next call. Measured on 10M strings: decoding them then took a steady
-# ~0.1 s instead of 0.1-1.2 s, as the next decode no longer pays for collecting this call's
-# garbage, and reuses the freed memory rather than needing fresh pages from Windows (~0.85 s for
-# 10M strings); the collection itself took ~0.14 s. One pending at a time.
-const _IDLE_GC_BYTES = 16 * 2^20
-const _idle_gc_pending = Threads.Atomic{Bool}(false)
-# :young (GC.gc(false)), :full (GC.gc(true)) or :off - for comparing them (bench/Run-ExcelBench.ps1
-# sets it through JuliaEval).
-const _idle_gc_mode = Ref(:young)
-function _schedule_idle_gc()
-    _idle_gc_mode[] === :off && return
-    Threads.atomic_xchg!(_idle_gc_pending, true) && return
-    Threads.@spawn begin
-        try
-            sleep(0.25)
-            GC.gc(_idle_gc_mode[] === :full)
-        finally
-            _idle_gc_pending[] = false
-        end
-    end
-    nothing
-end
 
 # A request's body as bytes: HTTP.jl 1 gives a Vector{UInt8}, HTTP.jl 2 a BytesBody holding one.
 _body_bytes(b::Vector{UInt8}) = b

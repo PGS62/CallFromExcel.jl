@@ -119,31 +119,21 @@ whose elements it can encode, otherwise the text format (`_encode_result_for_xl`
 """
 function encode_result_binary(x)
     if x isa AbstractArray && ndims(x) in (1, 2) && !isempty(x)
-        # No garbage collection during the encode, whose one allocation is the reply buffer:
-        # allocating it just after a decode of millions of strings triggered a collection that
-        # had to mark them all (~1 s for 10M). The server collects after replying instead
-        # (_schedule_idle_gc). _encode_gc_off[] = false allows it, for comparison.
-        was_enabled = _encode_gc_off[] ? GC.enable(false) : true
         try
             return encode_binary(x)
         catch e
             e isa ArgumentError || rethrow()
-        finally
-            was_enabled && GC.enable(true)
         end
     end
     _encode_result_for_xl(x)
 end
 
-const _encode_gc_off = Ref(true)
-
 # Threading: an array of n elements is split into _bin_nchunks(n) contiguous ranges of linear
 # indices, one task each (_bin_tforeach). One range, so no task, below _BIN_PAR_MIN elements or
 # with one thread. The format makes this possible: every element's slot, including a string's
-# offset into chars, can be read or written without looking at any other element.
-# Chunks of ~100,000 elements, rather than one per thread, so that when other programs hold some
-# cores the threads that are free take on the remaining chunks: with one chunk per thread, a call
-# waited for the slowest thread (encodes measured at 40 ms in some runs and 800+ ms in others).
+# offset into chars, can be read or written without looking at any other element. Chunks hold
+# ~100,000 elements rather than one per thread, so that threads left free when other programs hold
+# some cores take on the remaining chunks.
 const _BIN_PAR_MIN = 100_000
 const _BIN_CHUNK = 100_000
 _bin_nchunks(n::Int) = Threads.nthreads() == 1 || n < _BIN_PAR_MIN ? 1 : cld(n, _BIN_CHUNK)
@@ -236,12 +226,10 @@ function encode_binary(x::AbstractArray)
         return b
     end
     xs = IndexStyle(x) isa IndexLinear ? x : collect(x)   # x[i] by linear index, cheaply
-    # Two passes over the elements, per chunk, writing straight into the one output buffer: no
-    # temporary arrays, which would cost garbage collections (on 10M strings, measured up to 0.8 s
-    # per encode in the server). Pass 1 counts each chunk's UTF-16 code units and checks every
+    # Two passes over the elements, per chunk, writing straight into the one output buffer, with no
+    # temporary arrays (each a garbage-collection cost on big arrays). Pass 1 counts each chunk's UTF-16 code units and checks every
     # element can be encoded; one that can't stops its chunk and is reported here, after the tasks,
     # as a plain ArgumentError (encode_result_binary falls back to text).
-    t0 = time_ns()
     nc = _bin_nchunks(n)
     chunk_nchars = zeros(Int, nc)
     bad = Vector{Any}(nothing, nc)
@@ -265,9 +253,7 @@ function encode_binary(x::AbstractArray)
     bases = cumsum([0; chunk_nchars])
     nchars = bases[end]
     nchars <= typemax(UInt32) || throw(ArgumentError("binary wire format: strings too long"))
-    t1 = time_ns()
     b = _bin_alloc(size(x), nchars)
-    t2 = time_ns()
     t, s, cpos = _bin_offsets(N, n)
     GC.@preserve b begin
         ptags = pointer(b, t + 1) - 1                 # ptags + i is element i's tag
@@ -282,13 +268,8 @@ function encode_binary(x::AbstractArray)
             end
         end
     end
-    _bin_encode_phases[] = string("count=", round((t1 - t0) / 1e6; digits=1), " alloc=", round((t2 - t1) / 1e6; digits=1),
-        " write=", round((time_ns() - t2) / 1e6; digits=1))
     b
 end
-
-# encode_binary's last phase times (ms), added to the server's X-CallFromExcel-Timing.
-const _bin_encode_phases = Ref("")
 
 # The number of UTF-16 code units element v adds to the chars (0 for a non-string), or -1 if it
 # can't be encoded. Must agree with _bin_write!.

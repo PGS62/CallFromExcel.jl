@@ -10,7 +10,7 @@ namespace CallFromExcel.AddIn
     // function name and arguments, and every reply. Specified at the top of src/wireformat.jl,
     // which this mirrors. In short, a value is one message, little-endian:
     //
-    //   "XLB2", UInt32 rank (0-9, 0 for a single value), Int64 nchars, Int64 nblob, Int64 dims[rank],
+    //   "XLB2", UInt32 rank (0-32, 0 for a single value), Int64 nchars, Int64 nblob, Int64 dims[rank],
     //   UInt8 tags[n] (zero-padded to a multiple of 8), UInt64 slots[n], UTF-16 chars[nchars]
     //   (zero-padded to a multiple of 8), blobs[nblob] (nested messages, each 8-aligned).
     //
@@ -21,7 +21,7 @@ namespace CallFromExcel.AddIn
     //   null <-> Empty   DBNull.Value <-> Null   ExcelErrorValue <-> a VBA error (CVErr)
     //   double, string, bool, short (Integer), int (Long), byte, float (Single), long (LongLong),
     //   DateTime (Date), JuliaDictionary or a Scripting.Dictionary <-> Dictionary,
-    //   System.Array (any rank up to 9, any lower bounds, any of the above element types),
+    //   System.Array (any rank up to 32, .NET's limit, any lower bounds, any of the above element types),
     //   JuliaHandleRef -> Handle (encode only).
     //
     // This file must not refer to any Excel-DNA type: the COM server (ComServer.cs) uses it when VBA
@@ -36,6 +36,7 @@ namespace CallFromExcel.AddIn
             TagIntRange = 16, TagFailure = 17, TagLast = 17;
 
         private const int MaxDepth = 64;
+        private const int MaxRank = 32;     // the most dimensions a .NET array can have
 
         private static int Pad8(int n) { return (n + 7) & ~7; }
         private static long Pad8(long n) { return (n + 7) & ~7L; }
@@ -105,7 +106,7 @@ namespace CallFromExcel.AddIn
         private static byte[] EncodeArray(Array arr, Func<object, object> map)
         {
             int rank = arr.Rank;
-            if (rank > 9) throw new NotSupportedException("Cannot send arrays with more than 9 dimensions");
+            if (rank > MaxRank) throw new NotSupportedException("Cannot send arrays with more than " + MaxRank + " dimensions");
             var dims = new long[rank];
             var lb = new int[rank];
             long total = 1;
@@ -512,7 +513,7 @@ namespace CallFromExcel.AddIn
             r.Rank = BitConverter.ToInt32(b, start + 4);
             r.NChars = BitConverter.ToInt64(b, start + 8);
             r.NBlob = BitConverter.ToInt64(b, start + 16);
-            if (r.Rank < 0 || r.Rank > 9) Malformed("rank " + r.Rank);
+            if (r.Rank < 0 || r.Rank > MaxRank) Malformed("rank " + r.Rank);
             if (len < 24 + 8 * r.Rank) Malformed("truncated header");
             r.Dims = new int[r.Rank];
             long n = 1;
@@ -689,7 +690,7 @@ namespace CallFromExcel.AddIn
                 throw new InvalidOperationException("Cannot create array of size zero");
             }
 
-            // The shape: a vector, a matrix (a vector as a column, if asked), or rank 3 to 9.
+            // The shape: a vector, a matrix (a vector as a column, if asked), or rank 3 to 32.
             bool column = rank == 1 && o.VectorToColumn;
             int rows = r.Dims[0], cols = rank == 2 ? r.Dims[1] : 1;
             Type elementType = allDouble || (allInt64 && o.ForWorksheet) ? typeof(double) : typeof(object);

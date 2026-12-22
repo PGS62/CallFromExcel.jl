@@ -6,7 +6,7 @@ every reply. (A /eval request is just the Julia source text, as UTF-8.)
 A value is encoded as one "message", all integers little-endian:
 
   offset 0   4 bytes   magic "XLB2"
-         4   UInt32    rank, 0 to 9 (0: a single value)
+         4   UInt32    rank, 0 to 32 (0: a single value)
          8   Int64     nchars, the number of UTF-16 code units in the chars section
         16   Int64     nblob, the number of bytes in the blobs section
         24   Int64     dims[1..rank]
@@ -71,6 +71,7 @@ const TAG_LAST = TAG_FAILURE
 
 const WIRE_MAGIC = (UInt8('X'), UInt8('L'), UInt8('B'), UInt8('2'))
 const MAX_DEPTH = 64           # of nesting, so that a malicious message can't exhaust the stack
+const MAX_RANK = 32            # the most dimensions a .NET array can have, so the add-in can decode
 const EXCEL_EPOCH_DAYS = 693594   # Dates.value(Date(1899, 12, 30)), day 0 of Excel's serial dates
 
 _pad8(n::Integer) = (n + 7) & ~7
@@ -111,7 +112,7 @@ end
     encode_for_xl(x) -> Vector{UInt8}
 
 Encode `x` in the wire format (see the top of wireformat.jl), converting it to the values Excel and
-VBA have: an array of rank 1 to 9, a dictionary, or a single value. Numbers keep the nearest VBA type
+VBA have: an array of rank 1 to 32, a dictionary, or a single value. Numbers keep the nearest VBA type
 (Int32 is a Long, Int64 a LongLong...), types Excel has no equivalent for are sent as the text that
 `show` gives (Symbols, Complex numbers in the form of Excel's COMPLEX function...), and NaN and Inf as
 #N/A and #NUM!. Inverted by `decode_from_xl` and by the add-in's WireFormat.Decode.
@@ -123,7 +124,7 @@ encode_for_xl(x::DataFrame) = encode_for_xl(_DataFrameMatrix(x))
 function encode_for_xl(x::AbstractArray)
     N = ndims(x)
     N == 0 && return encode_for_xl(x[])
-    N > 9 && throw(ArgumentError("Cannot send an array with more than 9 dimensions to Excel"))
+    N > MAX_RANK && throw(ArgumentError("Cannot send an array with more than $MAX_RANK dimensions to Excel"))
     if x isa Array{Float64} && all(isfinite, x)
         n = length(x)
         b = _alloc(size(x), 0, 0)
@@ -470,7 +471,7 @@ function _decode(b::Vector{UInt8}, start::Int, len::Int, depth::Int)
         rank = Int(unsafe_load(Ptr{UInt32}(p + 4)))
         nchars = unsafe_load(Ptr{Int64}(p + 8))
         nblob = unsafe_load(Ptr{Int64}(p + 16))
-        rank <= 9 || _malformed("rank $rank")
+        rank <= MAX_RANK || _malformed("rank $rank")
         len >= 24 + 8rank || _malformed("truncated header")
         dims = ntuple(d -> Int(unsafe_load(Ptr{Int64}(p + 16 + 8d))), rank)
         n = 1

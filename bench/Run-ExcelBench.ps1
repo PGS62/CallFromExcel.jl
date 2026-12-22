@@ -13,8 +13,6 @@
 #                                             source cells + writing the spill
 #   seq       =SEQUENCE(rows,cols)            Excel writing a spill of numbers, reading nothing
 #   echo      =JuliaDiagEcho(range)           input + output conversion + spill, no encoding, no Julia
-#   replay    =JuliaDiagReplay()              Excel-DNA's object[,] -> XLOPER conversion + spill, no
-#                                             input (the array is kept beforehand by JuliaDiagStore)
 #   diag_<format>       (one per -Formats entry, a name for the results: since there is one wire
 #                        format, "wire")
 #             =JuliaCallDiagTimed(f, range)   input + JuliaCall's encode/HTTP/decode, which it reports
@@ -24,9 +22,7 @@
 #   juliacall_<format>  =JuliaCall(f, range)  the real thing
 # Derived:
 #   read    = ref - seq      Excel reading the source cells (exact for numbers)
-#   dna_out = replay - seq   Excel-DNA's output conversion (exact for numbers; for text an
-#                            overestimate, as a spill of strings costs Excel more than one of numbers)
-#   ours_<format> = juliacall_<format> - input - replay   encode + HTTP (incl. Julia) + decode
+#   ours_<format> = juliacall_<format> - echo   encode + HTTP (incl. Julia) + decode
 # Times are medians of -Runs runs after the first calculation (on entry), which is not counted.
 #
 # Uses the add-in in dotnet-addin\dist (build the add-in in Release first) and the Julia code of
@@ -166,7 +162,6 @@ try {
             ref       = "=$ref"
             seq       = "=SEQUENCE($Rows,$Cols)"
             echo      = "=JuliaDiagEcho($ref)"
-            replay    = "=JuliaDiagReplay()"
         }
         # diag and juliacall, named after the format: diag_wire, juliacall_wire.
         foreach ($f in $Formats) {
@@ -176,13 +171,6 @@ try {
         $bottomRight = Retry { $data.Range("$([char](64 + $Cols))$Rows").Value2 }
         foreach ($t in $tests.Keys) {
             Step "$t"
-
-            if ($t -eq "replay") {
-                # Setup, not timed: JuliaDiagStore keeps the converted argument for JuliaDiagReplay.
-                $s = Retry { $out.Range("A1") }
-                Retry { [void]$out.Cells.Clear() }
-                Retry { $s.Formula2 = "=JuliaDiagStore($ref)" }
-            }
             $m = Measure-Formula $out $tests[$t] $Runs
             $row[$t] = [math]::Round($m.median, 1)
             Write-Host ("  {0,-10} {1,9:0.0} ms   {2,-12} {3}" -f $t, $m.median, $m.size, ($m.text -replace "^(.{60}).*", '$1...'))
@@ -197,11 +185,7 @@ try {
                     $ms = $m.values | ForEach-Object { if ($_ -match "julia:[^|]*\b$part=([0-9.]+)") { [double]$matches[1] } }
                     $row["$($t)_jl_$part"] = Get-Median $ms
                 }
-                # The add-in's side of the request (JuliaHttpClient.LastClientTiming), after "client:".
-                foreach ($part in "write", "wait", "read") {
-                    $ms = $m.values | ForEach-Object { if ($_ -match "client:.*\b$part=([0-9.]+)") { [double]$matches[1] } }
-                    $row["$($t)_cl_$part"] = Get-Median $ms
-                }
+
                 # HTTP time not spent in Julia's handler: transfer both ways + HTTP.jl's own work.
                 $tr = $m.values | ForEach-Object {
                     if ($_ -match "http=([0-9.]+)ms" ) { $h = [double]$matches[1]; if ($_ -match "handler=([0-9.]+)") { $h - [double]$matches[1] } }
@@ -218,12 +202,7 @@ try {
             }
         }
         $row["read"] = [math]::Round($row.ref - $row.seq, 1)
-        $row["dna_out"] = [math]::Round($row.replay - $row.seq, 1)
-        foreach ($f in $Formats) { $row["ours_$f"] = [math]::Round($row["juliacall_$f"] - $row.input - $row.replay, 1) }
-        # Let go of the array JuliaDiagStore kept.
-        $s = Retry { $out.Range("A1") }
-        Retry { [void]$out.Cells.Clear() }
-        Retry { $s.Formula2 = "=JuliaDiagStore(0)" }
+        foreach ($f in $Formats) { $row["ours_$f"] = [math]::Round($row["juliacall_$f"] - $row.echo, 1) }
         $results += [pscustomobject]$row
         Retry { [void]$out.Cells.Clear() }
         Retry { [void]$data.Delete() }
@@ -259,7 +238,7 @@ try {
     foreach ($id in $doomed) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
 }
 
-Write-Host "`n--- Summary: median ms ($Runs runs; read = ref - seq, dna_out = replay - seq, ours_<format> = juliacall_<format> - input - replay) ---"
+Write-Host "`n--- Summary: median ms ($Runs runs; read = ref - seq, ours_<format> = juliacall_<format> - echo) ---"
 $results | Format-Table -Property * -AutoSize | Out-String -Width 250 | Out-Host
 $stamp = Get-Date -Format "yyyyMMdd-HHmm"
 $csv = Join-Path $Dir "excel-results-$stamp-$env:COMPUTERNAME.csv"

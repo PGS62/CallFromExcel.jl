@@ -144,6 +144,11 @@ namespace CallFromExcel.AddIn.TestHarness
                         if (decoded[i, j, k] != v++) ok = false;
             CheckTrue("3-D all-Double array round-trip", ok);
 
+            var ten = Array.CreateInstance(typeof(object), new[] { 2, 1, 1, 1, 1, 1, 1, 1, 1, 2 });
+            ten.SetValue("a", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0); ten.SetValue(4.0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1);
+            var tenBack = WireFormat.Decode(WireFormat.Encode(ten), Vba) as Array;
+            CheckTrue("10-D array round-trip", tenBack != null && tenBack.Rank == 10 && Equals(tenBack.GetValue(0, 0, 0, 0, 0, 0, 0, 0, 0, 0), "a") && Equals(tenBack.GetValue(1, 0, 0, 0, 0, 0, 0, 0, 0, 1), 4.0));
+
             arr.SetValue("mixed", 0, 0, 0);
             var mixed = WireFormat.Decode(WireFormat.Encode(arr), Vba) as Array;
             CheckTrue("3-D mixed array round-trip", mixed != null && mixed.Rank == 3 && Equals(mixed.GetValue(0, 0, 0), "mixed") && Equals(mixed.GetValue(1, 1, 1), 7.0));
@@ -351,7 +356,7 @@ namespace CallFromExcel.AddIn.TestHarness
             Refused("wrong magic", Mutate(good, 3, (byte)'1'));
             Refused("truncated", Truncate(good, good.Length - 8));
             Refused("extra bytes", Extend(good, 8));
-            Refused("rank 10", Mutate(good, 4, 10));
+            Refused("rank 33", Mutate(good, 4, 33));
             Refused("huge dimension", WithInt64(good, 24, long.MaxValue));
             Refused("negative dimension", WithInt64(good, 24, -1));
             Refused("nchars too big", WithInt64(good, 8, 1000));

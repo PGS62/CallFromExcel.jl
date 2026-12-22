@@ -165,13 +165,15 @@ end
     let specials = [-0.0, floatmin(Float64), nextfloat(0.0), floatmax(Float64), -1.0e300]
         @test reinterpret(UInt64, sent(specials)) == reinterpret(UInt64, specials)
     end
-    # Rank 3-9; more is refused (the add-in decodes up to 9).
+    # Rank 3-32; more is refused (a .NET array, which the add-in decodes to, has at most 32).
     let a3d = reshape(collect(1.0:24.0), 2, 3, 4)
         @test round_trip(a3d)
         @test W.encode_for_xl(Array{Any}(a3d)) == W.encode_for_xl(a3d)
         @test round_trip(Array{Any}(reshape(Any[1, "x", missing, 2.5, true, 7, 8, 9], 2, 2, 2)))
     end
-    @test_throws ArgumentError W.encode_for_xl(reshape(collect(1.0:2.0^10), fill(2, 10)...))
+    @test round_trip(reshape(collect(1.0:2.0^10), fill(2, 10)...))
+    @test round_trip(reshape(Any[1.0, "x"], 2, fill(1, 31)...))
+    @test_throws ArgumentError W.encode_for_xl(reshape([1.0], fill(1, 33)...))
     @test sent(fill(7)) === 7    # a 0-dimensional array is its element
 
     # Int64 arrays, of any rank.
@@ -266,7 +268,7 @@ end
         @test round_trip(reshape(mixed, :, 2))
         @test round_trip(rand(n))
         bad = Any[1.0 for _ in 1:n]
-        bad[end-3] = reshape([1.0], fill(1, 10)...)   # can't be sent (rank 10), in a late chunk
+        bad[end-3] = reshape([1.0], fill(1, 33)...)   # can't be sent (rank 33), in a late chunk
         @test_throws ArgumentError W.encode_for_xl(bad)
     end
 
@@ -276,7 +278,7 @@ end
         set64(b, i, v) = (c = copy(b); c[i:i+7] = reinterpret(UInt8, [Int64(v)]); c)
         @test sent(Any[1.0, "abc", [2.0]]) == Any[1.0, "abc", [2.0]]
         for bad in (UInt8[], good[1:20], good[1:end-8], vcat(good, zeros(UInt8, 8)), set(good, 4, UInt8('1')),
-                    set(good, 5, 0x0a), set64(good, 25, typemax(Int64)), set64(good, 25, -1), set64(good, 9, 1000),
+                    set(good, 5, 0x21), set64(good, 25, typemax(Int64)), set64(good, 25, -1), set64(good, 9, 1000),
                     set(good, 33, 0x63))
             @test_throws ArgumentError W.decode_from_xl(bad)
         end

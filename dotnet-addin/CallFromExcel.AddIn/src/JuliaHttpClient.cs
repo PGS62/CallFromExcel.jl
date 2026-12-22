@@ -58,11 +58,6 @@ namespace CallFromExcel.AddIn
         public static string LastTiming { get; private set; }
         private const string TimingHeader = "X-CallFromExcel-Timing";
 
-        // The add-in's side of the last request sent (ms): writing the request to the socket
-        // (which waits on Julia reading it), waiting for the reply's headers (Julia's handler,
-        // and the start of its reply), and reading the reply's body. For JuliaCallDiagTimed.
-        public static string LastClientTiming { get; private set; }
-
         private static readonly object PoolLock = new object();
         private static readonly Stack<Connection> Pool = new Stack<Connection>();
 
@@ -341,10 +336,8 @@ namespace CallFromExcel.AddIn
                 int filled = 0;
                 try
                 {
-                    var sw = System.Diagnostics.Stopwatch.StartNew();
                     _stream.Write(request.Header, 0, request.Header.Length);
                     foreach (byte[] piece in request.Body) _stream.Write(piece, 0, piece.Length);
-                    double written = sw.Elapsed.TotalMilliseconds;
                     int headerEnd = -1;
                     while (headerEnd < 0)
                     {
@@ -358,11 +351,7 @@ namespace CallFromExcel.AddIn
                         filled += n;
                         headerEnd = IndexOfHeaderEnd(_buffer, filled);
                     }
-                    double headers = sw.Elapsed.TotalMilliseconds;
                     response = ParseResponse(filled, headerEnd);
-                    double body = sw.Elapsed.TotalMilliseconds;
-                    LastClientTiming = string.Format(CultureInfo.InvariantCulture, "write={0:0.0} wait={1:0.0} read={2:0.0}",
-                        written, headers - written, body - headers);
                     return true;
                 }
                 catch (Exception ex) when ((ex is IOException || ex is SocketException) && filled == 0)

@@ -61,31 +61,11 @@ namespace CallFromExcel.AddIn
         }
 
         // Used by bench\Run-ExcelBench.ps1: its time less JuliaDiagInputOnly's is the output-side
-        // marshaling plus the spill, for any payload (JuliaDiagOutputOnly makes only Doubles);
-        // less also the time of a plain spilled reference (=Sheet!A1:J1000000, no add-in), it is
-        // Excel-DNA's own CLR -> XLOPER conversion.
+        // marshaling plus the spill, for any payload (JuliaDiagOutputOnly makes only Doubles).
         [ExcelFunction(IsHidden = true, Description = "Diagnostic: returns its argument unchanged -- input plus output marshaling, with no encoding and no Julia.")]
         public static object JuliaDiagEcho(object arg)
         {
             return arg;
-        }
-
-        // A pair used by bench\Run-ExcelBench.ps1 to time the output side with no input:
-        // JuliaDiagStore keeps its argument (untimed setup), then each calculation of
-        // JuliaDiagReplay returns it -- Excel-DNA's CLR -> XLOPER conversion plus the spill.
-        private static object _stored;
-
-        [ExcelFunction(IsHidden = true, Description = "Diagnostic: keeps its argument for JuliaDiagReplay to return.")]
-        public static object JuliaDiagStore(object arg)
-        {
-            _stored = arg;
-            return "stored " + ((arg is object[,] a2) ? a2.Length : 1) + " elements";
-        }
-
-        [ExcelFunction(IsHidden = true, Description = "Diagnostic: returns what JuliaDiagStore last kept -- output marshaling plus spill, with no input marshaling.")]
-        public static object JuliaDiagReplay()
-        {
-            return _stored ?? ExcelError.ExcelErrorNA;
         }
 
         [ExcelFunction(IsHidden = true, Description = "Diagnostic: times JuliaCall's own encode/HTTP/decode phases (excludes Excel-DNA's XLOPER marshaling of the argument/result, which happens outside this function body).")]
@@ -123,8 +103,7 @@ namespace CallFromExcel.AddIn
             // Then Julia's own timing (ms) of the same request: "julia: body=... decode=... call=...
             // encode=... gc=... handler=...". http less handler is transfer + HTTP.jl's overhead.
             return "encode=" + encodeMs.ToString("0.0") + "ms http=" + httpMs.ToString("0.0") + "ms decode=" + decodeMs.ToString("0.0") + "ms" +
-                " | julia: " + (JuliaHttpClient.LastTiming ?? "(none)") +
-                " | client: " + (JuliaHttpClient.LastClientTiming ?? "(none)");
+                " | julia: " + (JuliaHttpClient.LastTiming ?? "(none)");
         }
     }
 }

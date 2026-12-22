@@ -197,6 +197,7 @@ end
 # keeps any element it converted, so that pass 2 needn't convert it again; an element that can't be
 # sent stops its chunk, and is reported after the tasks.
 function _encode_elements(xs, dims::Tuple)
+    dims = map(Int, dims)     # size() of a range of UInt64 is UInt64s
     n = prod(dims; init=1)
     nc = _nchunks(n)
     chunk_nchars = zeros(Int, nc)
@@ -444,6 +445,18 @@ message. Inverse of `encode_for_xl`.
 decode_from_xl(b::Vector{UInt8}) = _decode(b, 0, length(b), 1)
 
 is_wire_message(b::AbstractVector{UInt8}) = length(b) >= 24 && all(b[k] == WIRE_MAGIC[k] for k in 1:4)
+
+"""
+    failure_message(b::Vector{UInt8})
+
+The message of a reply that is a Failure (see `encode_failure`), else `nothing`.
+"""
+function failure_message(b::Vector{UInt8})
+    (is_wire_message(b) && length(b) >= 40 && all(iszero, view(b, 5:8)) && b[25] == TAG_FAILURE) || return nothing
+    s = copy(b)
+    s[25] = TAG_STRING
+    decode_from_xl(s)
+end
 
 _malformed(what) = throw(ArgumentError("Malformed wire-format message: $what"))
 

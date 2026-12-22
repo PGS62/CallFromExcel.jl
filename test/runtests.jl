@@ -44,210 +44,146 @@ function round_trip(x)
     typeof(y) == typeof(x) && isequal(y, x)
 end
 
+# What a value arrives as at the other end, decoded back: the value Excel gets, as Julia sees it.
+sent(x) = CallFromExcel.decode_from_xl(CallFromExcel.encode_for_xl(x))
+# The type a single value is sent as: the tag of a rank-0 message's one element.
+sent_tag(x) = CallFromExcel.encode_for_xl(x)[25]
+# A single value's slot.
+sent_slot(x) = reinterpret(UInt64, CallFromExcel.encode_for_xl(x)[33:40])[1]
+# A Handle message, which only the add-in sends: the key as a string, retagged.
+function handle_message(key)
+    b = CallFromExcel.encode_for_xl(key)
+    b[25] = CallFromExcel.TAG_HANDLE
+    b
+end
+
 @testset "CallFromExcel.jl" begin
-    # The exact wire forms the add-in's WireFormatDecode.Decode expects
-    @test CallFromExcel.encode_for_xl(1) == "^1"
-    @test CallFromExcel.encode_for_xl(1.0) == "#3FF0000000000000"
-    @test CallFromExcel.encode_for_xl(Int8(1)) == "%1"
-    @test CallFromExcel.encode_for_xl(Int16(1)) == "%1"
-    @test CallFromExcel.encode_for_xl(Int32(1)) == "&1"
-    @test CallFromExcel.encode_for_xl(Int64(1)) == "^1"
-    @test CallFromExcel.encode_for_xl(UInt8(200)) == "B200"
-    @test CallFromExcel.decode_from_xl("B200") == UInt8(200)
-    @test CallFromExcel.encode_for_xl(true) == "T"
-    @test CallFromExcel.encode_for_xl(false) == "F"
-    @test CallFromExcel.encode_for_xl("foo") == "£foo"
-    @test CallFromExcel.encode_for_xl('x') == "£x"
-    @test CallFromExcel.encode_for_xl(:x) == "£:x"
-    @test CallFromExcel.encode_for_xl(nothing) == "E"
-    @test CallFromExcel.encode_for_xl(missing) == "E"
-    @test CallFromExcel.encode_for_xl(Inf) == "!2036"
-    @test CallFromExcel.encode_for_xl(-Inf) == "!2036"
-    @test CallFromExcel.encode_for_xl(NaN) == "!2042"
+    W = CallFromExcel
+    # The type each Julia value is sent as - VBA's, where VBA has one - and the value it arrives as.
+    @test sent_tag(1) == W.TAG_INT64 && sent(1) === 1
+    @test sent_tag(1.0) == W.TAG_DOUBLE && sent(1.0) === 1.0
+    @test sent_tag(Int8(1)) == W.TAG_INT16 && sent(Int8(1)) === Int16(1)
+    @test sent_tag(Int16(1)) == W.TAG_INT16
+    @test sent_tag(Int32(1)) == W.TAG_INT32 && sent(Int32(1)) === Int32(1)
+    @test sent_tag(UInt8(200)) == W.TAG_UINT8 && sent(UInt8(200)) === UInt8(200)
+    @test sent_tag(true) == W.TAG_BOOL && sent(true) === true && sent(false) === false
+    @test sent_tag(1.5f0) == W.TAG_FLOAT32 && sent(1.5f0) === 1.5f0
+    @test sent_tag("foo") == W.TAG_STRING && sent("foo") == "foo"
+    @test sent('x') == "x"
+    @test sent(:x) == ":x"
+    @test sent_tag(nothing) == W.TAG_EMPTY && sent(nothing) === missing
+    @test sent_tag(missing) == W.TAG_EMPTY
+    @test sent(Inf) == W.ExcelError(2036)
+    @test sent(-Inf) == W.ExcelError(2036)
+    @test sent(NaN) == W.ExcelError(2042)
+    @test sent(Inf32) == W.ExcelError(2036)
     # Complex numbers return as text in the format of Excel's COMPLEX function, for IMREAL etc.
-    @test CallFromExcel.encode_for_xl(3 + 4im) == "£3+4i"
-    @test CallFromExcel.encode_for_xl(3 - 4im) == "£3-4i"
-    @test CallFromExcel.encode_for_xl(4im) == "£4i"
-    @test CallFromExcel.encode_for_xl(im) == "£i"
-    @test CallFromExcel.encode_for_xl(-im) == "£-i"
-    @test CallFromExcel.encode_for_xl(1.5 + im) == "£1.5+i"
-    @test CallFromExcel.encode_for_xl(3.0 + 0.0im) == "£3"
-    @test CallFromExcel.encode_for_xl(complex(-0.0, -0.0)) == "£0"
-    @test CallFromExcel.encode_for_xl(π + im) == "£3.14159265358979+i"
-    @test CallFromExcel.encode_for_xl(complex(1e-5, 2e20)) == "£1e-05+2e+20i"
-    @test CallFromExcel.encode_for_xl(ComplexF32(0.5, -0.25)) == "£0.5-0.25i"
-    @test CallFromExcel.encode_for_xl(complex(Inf, 1.0)) == "!2036"
-    @test CallFromExcel.encode_for_xl(complex(1.0, NaN)) == "!2036"
-    @test CallFromExcel.encode_for_xl([1 + 2im, 3.0 + 0im]) == "*1,2;5,2,;£1+2i£3"
-    @test CallFromExcel.encode_for_xl(CallFromExcel.ExcelError(2007)) == "!2007"
-    @test CallFromExcel.decode_from_xl("!2007") == CallFromExcel.ExcelError(2007)
-    @test CallFromExcel.encode_for_xl(Date("2021-11-8")) == "D44508"
-    @test CallFromExcel.encode_for_xl(DateTime("2021-11-8T12:00:00")) == "G40E5BB9000000000"
-    @test CallFromExcel.encode_for_xl(Int64) == "£Int64"
-    @test CallFromExcel.encode_for_xl(v"1.2.3") == "£1.2.3"
-    @test CallFromExcel.encode_for_xl((1, 2)) == "L1,2;00000000000000010000000000000002"
-    @test CallFromExcel.encode_for_xl([1, 2, 3]) == "L1,3;000000000000000100000000000000020000000000000003"
-    @test CallFromExcel.encode_for_xl(Any[1, 2, 3.0, π]) == "*1,4;2,2,17,17,;^1^2#4008000000000000#400921FB54442D18"
-    @test CallFromExcel.encode_for_xl([1, true, "x"]) == "*1,3;2,1,2,;^1T£x"
-    @test CallFromExcel.encode_for_xl([1, [2, 3]]) == "*1,2;2,37,;^1L1,2;00000000000000020000000000000003"
-    # Dict key order isn't guaranteed by the language, and can differ between Julia versions/hash
-    # seeds - accept either encoding order rather than hardcoding one.
-    @test CallFromExcel.encode_for_xl(Dict("a" => 1, "b" => 2)) in
-          ("H2;2,2,2,2,;£a^1£b^2", "H2;2,2,2,2,;£b^2£a^1")
+    @test sent(3 + 4im) == "3+4i"
+    @test sent(3 - 4im) == "3-4i"
+    @test sent(4im) == "4i"
+    @test sent(im) == "i"
+    @test sent(-im) == "-i"
+    @test sent(1.5 + im) == "1.5+i"
+    @test sent(3.0 + 0.0im) == "3"
+    @test sent(complex(-0.0, -0.0)) == "0"
+    @test sent(π + im) == "3.14159265358979+i"
+    @test sent(complex(1e-5, 2e20)) == "1e-05+2e+20i"
+    @test sent(ComplexF32(0.5, -0.25)) == "0.5-0.25i"
+    @test sent(complex(Inf, 1.0)) == W.ExcelError(2036)
+    @test sent(complex(1.0, NaN)) == W.ExcelError(2036)
+    @test sent([1 + 2im, 3.0 + 0im]) == ["1+2i", "3"]
+    @test sent_tag(W.ExcelError(2007)) == W.TAG_ERROR && sent(W.ExcelError(2007)) == W.ExcelError(2007)
+    # Dates are sent as Excel's date serials.
+    @test sent_tag(Date("2021-11-8")) == W.TAG_DATE && sent_slot(Date("2021-11-8")) == 44508
+    @test sent_tag(DateTime("2021-11-8T12:00:00")) == W.TAG_DATETIME &&
+          reinterpret(Float64, sent_slot(DateTime("2021-11-8T12:00:00"))) == 44508.5
+    @test sent(Int64) == "Int64"
+    @test sent(v"1.2.3") == "1.2.3"
+    @test sent((1, 2)) == [1, 2]
+    @test sent([1, 2, 3]) isa Vector{Int64}
+    @test isequal(sent(Any[1, 2, 3.0, π]), Any[1, 2, 3.0, Float64(π)])
+    @test isequal(sent([1, true, "x"]), Any[1, true, "x"])
 
     @test round_trip(1)
     @test round_trip(1.0)
-  #  @test round_trip(Int8(1)) # No dedicated Int8 wire type - morphs to Int16, the smallest one
     @test round_trip(Int16(1))
     @test round_trip(Int32(1))
     @test round_trip(Int64(1))
     @test round_trip(UInt8(200))
+    @test round_trip(1.5f0)
     @test round_trip(true)
     @test round_trip(false)
     @test round_trip("foo")
-  #  @test round_trip('x') # Characters morph to String
-  #  @test round_trip(:x)  # Symbols morph to String
-  #  @test round_trip(nothing) # Nothing morphs to missing (Empty in Excel)
-     @test round_trip(missing)
-  #  @test round_trip(Inf)  # Morphs to ExcelError(2036) (#NUM! in Excel)
-  #  @test round_trip(-Inf) # Morphs to ExcelError(2036) (#NUM! in Excel)
-  #  @test round_trip(NaN)  # Morphs to ExcelError(2042) (#N/A in Excel)
+    @test round_trip(missing)
     @test round_trip(Date("2021-11-8"))
     @test round_trip(DateTime("2021-11-8T12:00:00"))
-  #  @test round_trip(Int64) # Types morph to String
-  #  @test round_trip(v"1.2.3") # VersionNumber morph to String
-  #  @test round_trip((1, 2)) # Tuples morph to Vector
     @test round_trip([1, 2, 3])
-  #  @test round_trip(Any[1, 2, 3.0, π]) #Irrational morphs to nearest Float64
     @test round_trip([1, true, "x"])
     @test round_trip([1, [2, 3]])
+    @test round_trip(Any[[1.0 2.0; 3.0 4.0], Any["a", missing]])
     @test round_trip(Dict("a"=>1, "b"=>2))
-    @test typeof(CallFromExcel.decode_from_xl(CallFromExcel.encode_for_xl(Dict("a"=>1, "b"=>2)))) == Dict{String,Int64}
+    @test typeof(sent(Dict("a"=>1, "b"=>2))) == Dict{String,Int64}
+    # Mixed-type dict correctly declines the typed conversion, staying Dict{Any,Any}.
+    @test sent(Dict("a"=>1, "b"=>"x")) isa Dict{Any,Any}
+    @test round_trip(Dict{Any,Any}())
+    @test round_trip(Dict("k" => [1.0, 2.0]))
 
-    # Mixed-type dict correctly declines the typed conversion, staying Dict{Any,Any} - matching
-    # decode_xl_array's own dynamic fallback for a Vector{Any} with mixed element types.
-    @test CallFromExcel.decode_from_xl(CallFromExcel.encode_for_xl(Dict("a"=>1, "b"=>"x"))) isa Dict{Any,Any}
-
-    # Regression: a string ending in a multi-byte character, as an array/dict element, used to
-    # throw a StringIndexError on decode. decode_xl_array/decode_xl_dict computed each element's
-    # end as (start of next element) - 1, which lands on a UTF-8 continuation byte whenever the
-    # element's own last character is multi-byte - String's getindex/SubString require both range
-    # endpoints to be valid character-start indices, even though that continuation byte genuinely
-    # is the element's last byte. Fixed by using prevind instead of a raw -1. "£" (2 bytes) and
-    # "𝔍" (a supplementary-plane character, 4 bytes / 2 UTF-16 units) both exercise this - as the
-    # last array element, a non-last array element, a dict value and a dict key.
+    # Strings with multi-byte characters ("£", 2 bytes in UTF-8; "𝔍", 4 bytes, 2 UTF-16 code units)
+    # anywhere in an array or dictionary.
     @test round_trip(["identity", "£"])
     @test round_trip(["£", "identity"])
     @test round_trip(["identity", "𝔍"])
     @test round_trip(Dict("a" => "£"))
     @test round_trip(Dict("£" => "x"))
+    @test round_trip("h\u00e9llo \U0001F600")
 
     # ExcelError - unlike Inf/NaN above (which only ever produce 2036/2042 from Julia's own
-    # numeric values), every documented Excel error code round-trips exactly through Julia when it
-    # originates as a genuine VBA error - see ExcelError's docstring (CallFromExcel.jl).
-    for code in keys(CallFromExcel.EXCEL_ERROR_NAMES)
-        @test CallFromExcel.decode_from_xl("!$code") == CallFromExcel.ExcelError(code)
-        @test round_trip(CallFromExcel.ExcelError(code))
+    # numeric values), every documented Excel error code round-trips exactly.
+    for code in keys(W.EXCEL_ERROR_NAMES)
+        @test round_trip(W.ExcelError(code))
     end
 
-    # "V" format - compact encoding for arrays of Float64 (see encode_for_xl(::Array{Float64,N})
-    # and the dynamic AbstractArray fallback in src/encode.jl).
-    @test CallFromExcel.encode_for_xl([1.0, 2.0, 3.0]) == "V1,3;3ff000000000000040000000000000004008000000000000"
-    @test CallFromExcel.encode_for_xl([1.0 2.0; 3.0 4.0]) == "V2,2,2;3ff0000000000000400800000000000040000000000000004010000000000000"
-
-    # Empty array and NaN/Inf-containing arrays must fall back to the general "*" format, not "V" -
-    # every element of "V" is assumed to be an ordinary finite Double, which isn't true for these.
-    @test CallFromExcel.encode_for_xl(Float64[]) == CallFromExcel.encode_array_general(Float64[])
-    @test CallFromExcel.encode_for_xl([1.0, NaN, 3.0]) == CallFromExcel.encode_array_general([1.0, NaN, 3.0])
-    @test CallFromExcel.encode_for_xl([1.0, Inf, 3.0]) == CallFromExcel.encode_array_general([1.0, Inf, 3.0])
-    @test !startswith(CallFromExcel.encode_for_xl([1.0, NaN, 3.0]), "V")
-    @test !startswith(CallFromExcel.encode_for_xl([1.0, Inf, 3.0]), "V")
-
-    # Dynamic fallback: a Vector{Any}/Matrix{Any} that's actually all Float64 at runtime should
-    # still get the fast "V" encoding, byte-for-byte identical to the concrete Vector{Float64}/
-    # Matrix{Float64} case - dispatch alone (the type being literally Vector{Float64}) isn't the
-    # only way to reach it.
-    @test CallFromExcel.encode_for_xl(Any[1.0, 2.0, 3.0]) == CallFromExcel.encode_for_xl([1.0, 2.0, 3.0])
-    @test CallFromExcel.encode_for_xl(Any[1.0 2.0; 3.0 4.0]) == CallFromExcel.encode_for_xl([1.0 2.0; 3.0 4.0])
-    @test startswith(CallFromExcel.encode_for_xl(Any[1.0, 2.0, 3.0]), "V")
-
-    # ...but the dynamic check must still correctly decline "V" (falling back to the general
-    # format) for a Vector{Any} containing a NaN, a non-Float64 element, or with rank > 9 (the
-    # add-in's WireFormatDecode.DecodeV reads the rank as a single digit).
-    @test CallFromExcel.encode_for_xl(Any[1.0, 2.0, NaN]) == CallFromExcel.encode_for_xl([1.0, 2.0, NaN])
-    @test !startswith(CallFromExcel.encode_for_xl(Any[1.0, 2.0, NaN]), "V")
-    @test CallFromExcel.encode_for_xl(Any[1.0, 2, 3.0]) == CallFromExcel.encode_array_general(Any[1.0, 2, 3.0])
-    @test !startswith(CallFromExcel.encode_for_xl(Any[1.0, 2, 3.0]), "V")
-    @test CallFromExcel.encode_for_xl(Any[]) == CallFromExcel.encode_array_general(Any[])
-
-    # Rank 3-9: one method (encode_for_xl(x::Array{Float64,N})) handles every rank, since
-    # Vector{Float64}/Matrix{Float64} are just Array{Float64,1}/Array{Float64,2} and the bulk
-    # byte-reinterpret doesn't care how many dimensions the buffer is viewed as. Decoded by the
-    # add-in's WireFormatDecode.DecodeV, whose rank 3-9 branch builds the array with ParseDims and
-    # AdvanceIndex.
-    let a3d = reshape(collect(1.0:24.0), 2, 3, 4)
-        @test startswith(CallFromExcel.encode_for_xl(a3d), "V3,2,3,4;")
-        @test round_trip(a3d)
-        @test CallFromExcel.decode_from_xl(CallFromExcel.encode_for_xl(a3d)) isa Array{Float64,3}
-        # dynamic AbstractArray fallback also generalises to rank 3-9, not just 1-2
-        @test CallFromExcel.encode_for_xl(Array{Any}(a3d)) == CallFromExcel.encode_for_xl(a3d)
+    # An array of Doubles is sent as tags all Double, and slots that are its own memory.
+    let b = W.encode_for_xl([1.0 2.0 3.0; 4.0 5.0 6.0])
+        @test b[1:4] == codeunits("XLB2")
+        @test reinterpret(UInt32, b[5:8])[1] == 2                          # rank
+        @test reinterpret(Int64, b[25:40]) == [2, 3]                       # dims
+        @test all(==(W.TAG_DOUBLE), b[41:46]) && all(iszero, b[47:48])     # tags, then padding
+        @test reinterpret(Float64, b[49:96]) == [1.0, 4.0, 2.0, 5.0, 3.0, 6.0]   # column-major
+        @test length(b) == 96
     end
-
-    # Rank > 9 must fall back to the general "*" format - the add-in's DecodeV handles only ranks 1-9.
-    let a10d = reshape(collect(1.0:2.0^10), fill(2, 10)...)
-        @test !startswith(CallFromExcel.encode_for_xl(a10d), "V")
-        @test round_trip(a10d)
-    end
-
-    let x3d = fill(1.0, 2, 2, 2) |> a -> Array{Any}(a)
-        @test startswith(CallFromExcel.encode_for_xl(x3d), "V3,")  # now gets "V", not the general format
-        @test CallFromExcel.encode_for_xl(x3d) == CallFromExcel.encode_for_xl(fill(1.0, 2, 2, 2))
-    end
-
-    # decode_xl_array_v (src/decode.jl) - the Excel -> Julia direction, whose input the add-in's
-    # WireFormatEncode.TryEncodeArrayAsV produces. Real round trips are possible since
-    # decode_from_xl understands "V", unlike the encode-only assertions above.
+    # The same, however the array is typed.
+    @test W.encode_for_xl(Any[1.0, 2.0, 3.0]) == W.encode_for_xl([1.0, 2.0, 3.0])
+    @test W.encode_for_xl(Any[1.0 2.0; 3.0 4.0]) == W.encode_for_xl([1.0 2.0; 3.0 4.0])
+    # NaN and Inf in an array are errors, as on their own.
+    @test isequal(sent([1.0, NaN, Inf]), Any[1.0, W.ExcelError(2042), W.ExcelError(2036)])
     @test round_trip([1.0, 2.0, 3.0])
     @test round_trip([1.0 2.0 3.0; 4.0 5.0 6.0])  # non-square, to catch a row/column transposition bug
-    @test CallFromExcel.decode_from_xl(CallFromExcel.encode_for_xl([1.0, 2.0, 3.0])) isa Vector{Float64}
-    @test CallFromExcel.decode_from_xl(CallFromExcel.encode_for_xl([1.0 2.0; 3.0 4.0])) isa Matrix{Float64}
-
-    # Hand-built big-endian hex in upper case (MSB-first per element, as the add-in's
-    # Hex.WriteBulkHex produces) - confirms decode_xl_array_v works against the add-in's style of
-    # input, not only against Julia's own (lower-case) encoder output.
-    let be_hex(v) = uppercase(string(reinterpret(UInt64, v), base=16, pad=16))
-        manual = "V1,3;" * be_hex(1.0) * be_hex(-2.5) * be_hex(3.14159265358979)
-        @test CallFromExcel.decode_from_xl(manual) == [1.0, -2.5, 3.14159265358979]
-
-        # Rank 3, exercising decode_xl_array_v's reshape path - what TryEncodeArrayAsV produces
-        # for a 3D+ array passed from VBA.
-        vals3d = collect(1.0:24.0)
-        manual3d = "V3,2,3,4;" * join(be_hex.(vals3d))
-        @test CallFromExcel.decode_from_xl(manual3d) == reshape(vals3d, 2, 3, 4)
-
-        # Special values survive bit-for-bit, and malformed input is rejected rather than misread.
-        specials = [-0.0, floatmin(Float64), nextfloat(0.0), floatmax(Float64), -1.0e300]
-        decoded = CallFromExcel.decode_from_xl("V1,5;" * join(be_hex.(specials)))
-        @test reinterpret(UInt64, decoded) == reinterpret(UInt64, specials)
-        @test_throws ArgumentError CallFromExcel.decode_from_xl("V1,2;" * be_hex(1.0))            # too short
-        @test_throws ArgumentError CallFromExcel.decode_from_xl("V1,1;" * be_hex(1.0) * "0")      # too long
-        @test_throws ArgumentError CallFromExcel.decode_from_xl("V1,1;3FF000000000000G")          # not hex
-        @test_throws ArgumentError CallFromExcel.decode_from_xl("V2,3;" * be_hex(1.0))            # rank/dims mismatch
-        @test_throws ArgumentError CallFromExcel.decode_from_xl("L1,1;000000000000000-")          # not hex, "L" too
+    @test sent([1.0, 2.0, 3.0]) isa Vector{Float64}
+    @test sent([1.0 2.0; 3.0 4.0]) isa Matrix{Float64}
+    # Special values survive bit-for-bit.
+    let specials = [-0.0, floatmin(Float64), nextfloat(0.0), floatmax(Float64), -1.0e300]
+        @test reinterpret(UInt64, sent(specials)) == reinterpret(UInt64, specials)
     end
+    # Rank 3-9; more is refused (the add-in decodes up to 9).
+    let a3d = reshape(collect(1.0:24.0), 2, 3, 4)
+        @test round_trip(a3d)
+        @test W.encode_for_xl(Array{Any}(a3d)) == W.encode_for_xl(a3d)
+        @test round_trip(Array{Any}(reshape(Any[1, "x", missing, 2.5, true, 7, 8, 9], 2, 2, 2)))
+    end
+    @test_throws ArgumentError W.encode_for_xl(reshape(collect(1.0:2.0^10), fill(2, 10)...))
+    @test sent(fill(7)) === 7    # a 0-dimensional array is its element
 
-    # "L" format - Int64 arrays, the Int64 counterpart of "V".
-    @test CallFromExcel.encode_for_xl([1, -1]) == "L1,2;0000000000000001ffffffffffffffff"
-    @test round_trip([1, 2, 3])
+    # Int64 arrays, of any rank.
     @test round_trip([typemin(Int64) -1; 0 typemax(Int64)])
     @test round_trip(collect(reshape(1:24, 2, 3, 4)))
-    @test startswith(CallFromExcel.encode_for_xl((1:3)'), "L2,1,3;")  # an AbstractArray with eltype Int64
-    @test startswith(CallFromExcel.encode_for_xl(Int64[]), "*")      # empty arrays use the general format
-    @test startswith(CallFromExcel.encode_for_xl(Int32[1, 2]), "*")  # only Int64 gets "L"
+    @test sent((1:3)') == [1 2 3]
+    @test sent(Int64[]) == Any[]
+    @test sent(Int32[1, 2]) isa Vector{Int32}
 
     # Numeric types with no VBA counterpart become the smallest VBA type holding every value of the
     # type, else Double - not their printed form as text (e.g. "0x00000003" for UInt32(3)).
-    let enc = CallFromExcel.encode_for_xl
+    let enc = W.encode_for_xl
         @test enc(UInt16(3)) == enc(Int32(3))
         @test enc(UInt32(3)) == enc(Int64(3))
         @test enc(typemax(UInt32)) == enc(Int64(typemax(UInt32)))
@@ -262,62 +198,52 @@ end
         @test enc([1//2, 1//4]) == enc([0.5, 0.25])
         @test enc(Any[UInt32(1), "x"]) == enc(Any[1, "x"])
         @test enc(UInt32(1):UInt32(3)) == enc(1:3)
-        @test CallFromExcel.decode_from_xl(enc(UInt64(1):UInt64(3))) == [1.0, 2.0, 3.0]
+        @test sent(UInt64(1):UInt64(3)) == [1.0, 2.0, 3.0]
         @test enc(false:true) == enc(Any[false, true])   # not 0/1
     end
 
-    # write_encoded! (used by the general array format) must write exactly encode_for_xl's output,
-    # and return its xl_length, for every kind of element.
+    # An element of an array is sent as it is on its own, whatever kind it is.
     for x in Any[0.0, -0.0, 1.5, -2.5e-300, 5e-324, floatmax(), NaN, Inf, -Inf, true, false, missing,
                  nothing, 0, -1, typemax(Int64), typemin(Int64), Int32(7), UInt8(9), "", "abc", "£€",
-                 "😀x", Date(2021, 3, 11), DateTime(2021, 3, 11, 12), CallFromExcel.ExcelError(2042),
+                 "😀x", Date(2021, 3, 11), DateTime(2021, 3, 11, 12), W.ExcelError(2042),
                  1.5f0, 2 + 3im, :sym, [1, 2], Any[1.0, "a"]]
-        io = IOBuffer()
-        n = CallFromExcel.write_encoded!(io, x)
-        expected = CallFromExcel.encode_for_xl(x)
-        @test String(take!(io)) == expected
-        @test n == CallFromExcel.xl_length(expected)
+        @test isequal(sent(Any[x, "pad"])[1], sent(x))
     end
 
-    # A DataFrame encodes column by column, but must match its header-plus-data matrix.
-    let df = CallFromExcel.DataFrame(a = [1, 2], b = ["x", "£y"], c = [1.5, NaN], d = [true, missing])
+    # A DataFrame is sent as its header row above its data, read straight from its columns.
+    let df = W.DataFrame(a = [1, 2], b = ["x", "£y"], c = [1.5, NaN], d = [true, missing])
         m = vcat(permutedims(Any[names(df)...]), Matrix{Any}(df))
-        @test CallFromExcel.encode_for_xl(df) == CallFromExcel.encode_array_general(m)
+        @test W.encode_for_xl(df) == W.encode_for_xl(m)
     end
-    @test CallFromExcel.encode_for_xl(CallFromExcel.DataFrame()) == "*2,1,0;;"
+    @test size(sent(W.DataFrame())) == (1, 0)
 
     # Invalid characters in strings - a lone surrogate, or invalid UTF-8 such as Latin-1 text read
-    # into a String - are sent as U+FFFD, one per character. The add-in decodes UTF-8, which turned
-    # them into one or more U+FFFD, so an array's element lengths came out wrong and the whole
-    # result failed to decode (or, for invalid UTF-8, failed to encode).
+    # into a String - are sent as U+FFFD, one per character.
     let lone = "a\ud800b", latin1 = String(UInt8[0x63, 0x61, 0x66, 0xe9])
-        @test CallFromExcel.encode_for_xl([lone, latin1, "next"]) ==
-              CallFromExcel.encode_for_xl(["a�b", "caf�", "next"])
-        @test CallFromExcel.encode_for_xl(lone) == "£a�b"
-        @test CallFromExcel.encode_for_xl(SubString(latin1, 1)) == "£caf�"
-        @test CallFromExcel.encode_for_xl('\ud800') == "£�"
-        @test CallFromExcel.encode_for_xl(Dict(lone => 1)) == CallFromExcel.encode_for_xl(Dict("a�b" => 1))
+        @test sent([lone, latin1, "next"]) == ["a�b", "caf�", "next"]
+        @test W.encode_for_xl(lone) == W.encode_for_xl("a�b")
+        @test W.encode_for_xl(SubString(latin1, 1)) == W.encode_for_xl("caf�")
+        @test sent('\ud800') == "�"
+        @test W.encode_for_xl(Dict(lone => 1)) == W.encode_for_xl(Dict("a�b" => 1))
     end
 
-    # "R" format - compact encoding for integer ranges: encodes only first/step/length, not every
-    # element, so wire size is O(1) regardless of the range's length. Julia -> Excel only, so
-    # decode_from_xl has no 'R' case: these are encode-only checks.
-    @test CallFromExcel.encode_for_xl(1:5) == "RI,5,1,1;"
-    @test CallFromExcel.encode_for_xl(5:3:47) == "RI,15,5,3;"  # non-1 step
-    @test length(CallFromExcel.encode_for_xl(1:1_000_000)) < 20
-    @test CallFromExcel.encode_for_xl(1:0) == CallFromExcel.encode_array_general(1:0)
+    # Integer ranges are sent as just their length, first value and step, so the message is the
+    # same size whatever the range's length.
+    @test sent_tag(1:5) == W.TAG_INTRANGE && sent(1:5) === 1:5
+    @test sent(5:3:47) == 5:3:47
+    @test length(W.encode_for_xl(1:1_000_000)) == 64
+    @test sent(1:0) == Any[]
+    @test sent(Int32(1):Int32(4)) == 1:4
 
     # Float ranges are sent exactly as the same values collected into a Vector. They used to be
     # sent as first/step/length, rebuilt as first + i*step, which differs in the last bit from
     # Julia's own elements for decimal steps: element 4 of 0:0.1:1 arrived as 0.30000000000000004.
     for r in (0:0.1:1, 0:0.01:1, range(0, 1, length=101), (1:1000) .* pi, 1.0:1.0:0.0, range(1.0, step=NaN, length=5))
-        @test CallFromExcel.encode_for_xl(r) == CallFromExcel.encode_for_xl(collect(r))
+        @test W.encode_for_xl(r) == W.encode_for_xl(collect(r))
     end
 
-    # Defensive guard: nothing stops a third-party AbstractRange subtype implementing `step` to mean
-    # something else. encode_for_xl checks last(x) == first(x) + (n-1)*step(x) before using "R",
-    # here with a range whose step() claims (wrongly) it's evenly spaced by 1. Must fall back to
-    # the general format, not silently send a linear approximation.
+    # Nothing stops a third-party AbstractRange subtype implementing `step` to mean something else:
+    # encode_for_xl checks last(x) == first(x) + (n-1)*step(x) before sending a range as one.
     struct LyingRange <: AbstractRange{Int64}
         data::Vector{Int64}
     end
@@ -327,36 +253,72 @@ end
     Base.step(r::LyingRange) = 1
     Base.getindex(r::LyingRange, i::Int) = r.data[i]
     Base.size(r::LyingRange) = (length(r.data),)
-
     let lr = LyingRange([1, 2, 100])  # not actually evenly spaced by 1
-        @test !startswith(CallFromExcel.encode_for_xl(lr), "R")
-        @test CallFromExcel.decode_from_xl(CallFromExcel.encode_for_xl(lr)) == [1, 2, 100]
+        @test W.encode_for_xl(lr)[5] == 0x01   # rank 1: an array, not a range
+        @test sent(lr) == [1, 2, 100]
+    end
+
+    # Large arrays are encoded and decoded in parallel chunks, whatever their elements.
+    let n = 250_000
+        strings = [isodd(i) ? "w$(i)é" : "x$i" for i in 1:n]
+        mixed = Any[i % 5 == 0 ? "s$i" : i % 5 == 1 ? Float64(i) : i % 5 == 2 ? missing : i % 5 == 3 ? true : W.ExcelError(2042) for i in 1:n]
+        @test round_trip(reshape(strings, :, 5))
+        @test round_trip(reshape(mixed, :, 2))
+        @test round_trip(rand(n))
+        bad = Any[1.0 for _ in 1:n]
+        bad[end-3] = reshape([1.0], fill(1, 10)...)   # can't be sent (rank 10), in a late chunk
+        @test_throws ArgumentError W.encode_for_xl(bad)
+    end
+
+    # A malformed message is refused with an ArgumentError, never misread.
+    let good = W.encode_for_xl(Any[1.0, "abc", [2.0]])
+        set(b, i, v) = (c = copy(b); c[i] = v; c)
+        set64(b, i, v) = (c = copy(b); c[i:i+7] = reinterpret(UInt8, [Int64(v)]); c)
+        @test sent(Any[1.0, "abc", [2.0]]) == Any[1.0, "abc", [2.0]]
+        for bad in (UInt8[], good[1:20], good[1:end-8], vcat(good, zeros(UInt8, 8)), set(good, 4, UInt8('1')),
+                    set(good, 5, 0x0a), set64(good, 25, typemax(Int64)), set64(good, 25, -1), set64(good, 9, 1000),
+                    set(good, 33, 0x63))
+            @test_throws ArgumentError W.decode_from_xl(bad)
+        end
+        # A string, or a nested value, out of its section.
+        nested_slot = 41 + 8 * 2   # slots start at 41 (rank 1: header 32, 3 tags padded to 8)
+        @test_throws ArgumentError W.decode_from_xl(set64(good, 41 + 8, 50 << 32))
+        @test_throws ArgumentError W.decode_from_xl(set64(good, nested_slot, 5000 << 32))
+        @test_throws ArgumentError W.decode_from_xl(set64(good, nested_slot, 3 | (64 << 32)))
+        # Nesting too deep.
+        deep = Any[1.0]
+        for _ in 1:70
+            deep = Any[deep]
+        end
+        @test_throws ArgumentError W.decode_from_xl(W.encode_for_xl(deep))
     end
 
     # friendly_error (comms.jl) - srv_eval_inner's error path for a JuliaEval expression that
-    # itself errors. The response is a failure, "X<message>" (see _encode_failure), which the
+    # itself errors. The response is a failure (see encode_failure), which the
     # add-in shows on a worksheet as "#<message>!" and raises in VBA. Checks the exact text so a
     # regression (a stray backtrace frame, a changed cap, a wording change) is caught. Julia 1.11
     # added a second line to MethodError's message; on 1.10 that line is empty, and must not
     # leave a double space.
-    let msg = CallFromExcel.srv_eval_inner("1+\"1\"")
+    let msg = CallFromExcel.failure_message(CallFromExcel.srv_eval_inner("1+\"1\""))
         if VERSION >= v"1.11"
-            @test msg == "XMethodError: no method matching +(::Int64, ::String) The function `+` \
+            @test msg == "MethodError: no method matching +(::Int64, ::String) The function `+` \
                          exists, but no method is defined for this combination of argument types. \
                          Julia REPL has more details and stacktrace"
         else
-            @test msg == "XMethodError: no method matching +(::Int64, ::String) \
+            @test msg == "MethodError: no method matching +(::Int64, ::String) \
                          Julia REPL has more details and stacktrace"
         end
     end
     # A result that can't be encoded is a failure too; a string that merely looks like an error
     # is an ordinary string result.
-    @test startswith(CallFromExcel.srv_eval_inner("struct EncodeFailureTest end; " *
+    @test startswith(CallFromExcel.failure_message(CallFromExcel.srv_eval_inner("struct EncodeFailureTest end; " *
                                                   "Base.show(::IO, ::EncodeFailureTest) = error(\"no show\"); " *
-                                                  "EncodeFailureTest()"),
-                     "XExpression evaluated to a variable of type EncodeFailureTest")
-    @test CallFromExcel.srv_eval_inner("\"#Looks like an error!\"") == "£#Looks like an error!"
-    @test CallFromExcel._encode_failure("a\ud800b") == "Xa\ufffdb"   # invalid characters replaced
+                                                  "EncodeFailureTest()")),
+                     "Expression evaluated to a variable of type EncodeFailureTest")
+    let r = CallFromExcel.srv_eval_inner("\"#Looks like an error!\"")
+        @test CallFromExcel.failure_message(r) === nothing && CallFromExcel.decode_from_xl(r) == "#Looks like an error!"
+    end
+    @test CallFromExcel.failure_message(CallFromExcel._encode_failure("a\ud800b")) == "a\ufffdb"   # invalid characters replaced
 
     # display_results (comms.jl) - toggles REPL echoing of calls from Excel; check both the
     # setter's return-value contract and the getter round-trips it correctly. Ends on false (the
@@ -422,15 +384,15 @@ end
         @test CallFromExcel.answer_again() == [1.2, 5.7]
     end
     let payload = CallFromExcel.encode_for_xl(Any["round", 1.5, ";", "digitz", 1])
-        @test startswith(CallFromExcel.srv_call_inner(payload; named_args=true), "XMethodError")
+        @test startswith(CallFromExcel.failure_message(CallFromExcel.srv_call_inner(payload; named_args=true)), "MethodError")
     end
     let payload = CallFromExcel.encode_for_xl(Any["round", 1.5, ";", "a", 1, "a", 2])
-        @test startswith(CallFromExcel.srv_call_inner(payload; named_args=true),
-                         "XArgumentError: Named argument `a` is given more than once")
+        @test startswith(CallFromExcel.failure_message(CallFromExcel.srv_call_inner(payload; named_args=true)),
+                         "ArgumentError: Named argument `a` is given more than once")
     end
     let payload = CallFromExcel.encode_for_xl(Any["sort", [3, 1, 2], ";", "rev", false, "foo"])
-        @test startswith(CallFromExcel.srv_call_inner(payload; named_args=true),
-                         "XArgumentError: Named arguments must be given as name-value pairs")
+        @test startswith(CallFromExcel.failure_message(CallFromExcel.srv_call_inner(payload; named_args=true)),
+                         "ArgumentError: Named arguments must be given as name-value pairs")
     end
 
     # _running_excel_pids (comms.jl) - used by serve_xl() to auto-detect the Excel process to
@@ -501,18 +463,18 @@ end
         @test CallFromExcel.project_folder(nothing, "C:\\d\\Project.toml") == ""
         @test CallFromExcel.project_folder("C:\\t\\Project.toml", "C:\\d\\Project.toml", true) == ""   # @temp
         @test length(token) == 32
-        @test CallFromExcel.decode_from_xl(String(post("/eval", "1+1").body)) == 2
+        @test CallFromExcel.decode_from_xl(Vector{UInt8}(post("/eval", "1+1").body)) == 2
         # A function defined by one request can be called by the next, on the same kept-alive
         # connection (HTTP.jl 2 serves those from one task, so this needs invokelatest).
         post("/eval", "world_age_test(x) = 2x")
-        @test CallFromExcel.decode_from_xl(String(post("/call", CallFromExcel.encode_for_xl(Any["world_age_test", 21])).body)) == 42
+        @test CallFromExcel.decode_from_xl(Vector{UInt8}(post("/call", CallFromExcel.encode_for_xl(Any["world_age_test", 21])).body)) == 42
         # A function defined by the request itself, as an anonymous function is when its name is
         # evaluated - so the call needs a newer world than the request started in.
-        @test CallFromExcel.decode_from_xl(String(post("/call", CallFromExcel.encode_for_xl(Any["(x->2x)", 21])).body)) == 42
-        @test vec(CallFromExcel.decode_from_xl(String(post("/call", CallFromExcel.encode_for_xl(Any["(x->2x).", [1, 2, 3]])).body))) == [2, 4, 6]
-        @test CallFromExcel.decode_from_xl(String(post("/callkw", CallFromExcel.encode_for_xl(Any["((x; k) -> x + k)", 1, ";", "k", 2])).body)) == 3
-        @test CallFromExcel.decode_from_xl(String(post("/call", CallFromExcel.encode_for_xl(Any["+", 1, 2])).body)) == 3
-        @test CallFromExcel.decode_from_xl(String(post("/callkw",
+        @test CallFromExcel.decode_from_xl(Vector{UInt8}(post("/call", CallFromExcel.encode_for_xl(Any["(x->2x)", 21])).body)) == 42
+        @test vec(CallFromExcel.decode_from_xl(Vector{UInt8}(post("/call", CallFromExcel.encode_for_xl(Any["(x->2x).", [1, 2, 3]])).body))) == [2, 4, 6]
+        @test CallFromExcel.decode_from_xl(Vector{UInt8}(post("/callkw", CallFromExcel.encode_for_xl(Any["((x; k) -> x + k)", 1, ";", "k", 2])).body)) == 3
+        @test CallFromExcel.decode_from_xl(Vector{UInt8}(post("/call", CallFromExcel.encode_for_xl(Any["+", 1, 2])).body)) == 3
+        @test CallFromExcel.decode_from_xl(Vector{UInt8}(post("/callkw",
             CallFromExcel.encode_for_xl(Any["round", 1.25, ";", "digits", 1])).body)) == 1.2
         @test post("/", "1+1").status == 404
         @test post("/evil", "1+1").status == 404
@@ -573,7 +535,7 @@ end
                     function Ask(\$portfile) {
                         [CallFromExcel.AddIn.JuliaPort]::SetJuliaPort(0)
                         Copy-Item \$portfile \$file
-                        try { [CallFromExcel.AddIn.JuliaHttpClient]::Post('1+1', '/eval') }
+                        try { [CallFromExcel.AddIn.WireFormat]::Decode([CallFromExcel.AddIn.JuliaHttpClient]::Post('1+1', '/eval'), \$null) }
                         catch { 'ERROR: ' + \$_.Exception.GetBaseException().Message }
                     }
                     function Listening(\$portfile) {
@@ -768,13 +730,13 @@ CallFromExcel.handle_label(x::HandleTestLabelled) = x.label
 
     h = C.handle_eval("[1.0 2.0; 3.0 4.0]")
     @test startswith(h, "jl:Array#") && occursin(pattern, h)
-    @test C.decode_from_xl("O" * key(h)) == [1.0 2.0; 3.0 4.0]
+    @test C.decode_from_xl(handle_message(key(h))) == [1.0 2.0; 3.0 4.0]
     @test startswith(C.handle_eval("Dict(\"a\" => 1)"), "jl:Dict#")
 
     # Custom labels, and the characters a label can't contain.
     h = C.handle_create("HandleTestCurve", "USD")
     @test startswith(h, "jl:Curve_USD#") && occursin(pattern, h)
-    @test C.decode_from_xl("O" * key(h)).currency == "USD"
+    @test C.decode_from_xl(handle_message(key(h))).currency == "USD"
     h = C.handle_create("HandleTestLabelled", "EUR/USD @ 1#2\tΣ​")
     @test startswith(h, "jl:EUR/USD___1_2_Σ_#") && occursin(pattern, h)
     @test startswith(C.handle_create("HandleTestLabelled", ""), "jl:#")
@@ -795,8 +757,8 @@ CallFromExcel.handle_label(x::HandleTestLabelled) = x.label
     @test C.handle_free(key(h)) === nothing
     @test C.handle_count() == n - 1
     @test !(h in C.handle_list()[:, 1])
-    @test_throws ErrorException C.decode_from_xl("O" * key(h))
-    @test_throws ErrorException C.decode_from_xl("O1@zzzz")
+    @test_throws ErrorException C.decode_from_xl(handle_message(key(h)))
+    @test_throws ErrorException C.decode_from_xl(handle_message("1@zzzz"))
 end
 
 @testset "expose_to_excel checks Excel names" begin
@@ -1175,10 +1137,11 @@ end
 
     # Through the server (as =jl.f(...) arrives), the call is shown, saved and repeatable in the
     # REPL as a call of the function itself, with args_from_xl as the function receives them.
-    # A failure ("X<message>") comes back as its message.
+    # A failure comes back as its message.
     function srv(args...)
         r = C.srv_call_inner(C.encode_for_xl(Any["CallFromExcel._call_exposed", args...]))
-        startswith(r, "X") ? r[2:end] : C.decode_from_xl(r)
+        m = C.failure_message(r)
+        m === nothing ? C.decode_from_xl(r) : m
     end
     @test srv("jl.excel_test_scale", 2.0, 3.0) == 6.0
     @test C.last_question == "excel_test_scale(args_from_xl...)"
@@ -1289,8 +1252,8 @@ end
             @test srv("CallFromExcel.exposed_version") isa String
             @test srv("CallFromExcel.handle_count") isa Real
             @test C.decode_from_xl(C.srv_eval_inner("CallFromExcel.display_results()")) == true
-            # A malformed key fails - quietly too - as a failure for the add-in ("X...").
-            @test startswith(C.srv_call_inner(C.encode_for_xl(Any["CallFromExcel.handle_free", "x"])), "X")
+            # A malformed key fails - quietly too - as a failure for the add-in.
+            @test C.failure_message(C.srv_call_inner(C.encode_for_xl(Any["CallFromExcel.handle_free", "x"]))) !== nothing
         end
         @test !occursin("question>", out) && !occursin("answer>", out)
         @test C.last_question == "+(args_from_xl...)" && C.args_from_xl == [1.0, 2.0] && C.last_answer == 3.0

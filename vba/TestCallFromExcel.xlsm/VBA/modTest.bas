@@ -604,8 +604,8 @@ ErrHandler:
 16        TestDictionaryOfTypes = False
 End Function
 
-' Int64 arrays travel in the compact "L" format, but VBA must still receive LongLong elements, as
-' it did with JuliaExcel.
+' Int64 arrays travel as arrays of LongLong, and VBA must receive LongLong elements, as it did
+' with JuliaExcel.
 Function TestIntegerArrayIsLongLong() As Boolean
           Dim y As Variant
 1         On Error GoTo ErrHandler
@@ -742,9 +742,8 @@ ErrHandler:
 11        TestBroadcasting = False
 End Function
 
-' Checks that a Vector{Float64} containing a NaN falls back from the compact "V" wire format
-' to the general "*" format, so that the NaN element arrives as the Excel error #N/A rather
-' than corrupting the fast binary decode.
+' Checks that a NaN in a Vector{Float64} is sent as the Excel error #N/A, VBA having no NaN,
+' while the rest of the vector still arrives as Doubles.
 Function TestNaNFallback()
           Dim Expected(1 To 3, 1 To 1) As Variant
           Dim y As Variant
@@ -780,8 +779,8 @@ ErrHandler:
 9         TestInfFallback = False
 End Function
 
-' Exercises the "V" branch's vector-to-column path, used by JuliaCall/JuliaEval but not by
-' JuliaCallVBA.
+' Exercises the decoding of an all-Double vector as a column, used by JuliaCall/JuliaEval but
+' not by JuliaCallVBA.
 Function TestVFormatVectorColumn()
           Dim Expected(1 To 4, 1 To 1) As Variant
           Dim x() As Double
@@ -801,8 +800,8 @@ ErrHandler:
 10        TestVFormatVectorColumn = False
 End Function
 
-' Exercises the "V" branch's rank-2 (matrix) path with a non-square shape and distinct values
-' in every cell, to catch a row/column transposition bug a square test could mask.
+' Exercises an all-Double matrix with a non-square shape and distinct values in every cell, to
+' catch a row/column transposition bug a square test could mask.
 Function TestVFormatMatrixNonSquare()
           Dim Expected(1 To 2, 1 To 3) As Variant
           Dim x(1 To 2, 1 To 3) As Double
@@ -822,7 +821,7 @@ ErrHandler:
 10        TestVFormatMatrixNonSquare = False
 End Function
 
-' As TestNaNFallback, but for the matrix encoder, which has its own NaN/Inf fallback guard.
+' As TestNaNFallback, but for a matrix.
 Function TestMatrixNaNFallback()
           Dim Expected(1 To 2, 1 To 3) As Variant
           Dim y As Variant
@@ -841,8 +840,7 @@ ErrHandler:
 10        TestMatrixNaNFallback = False
 End Function
 
-' Checks an empty Float64 vector correctly routes to the general array format rather than
-' attempting a zero-length "V" payload.
+' Checks an empty Float64 vector arrives as an empty array rather than failing.
 Function TestVFormatEmptyArrayFallback()
           Dim y As Variant
 
@@ -857,7 +855,7 @@ ErrHandler:
 End Function
 
 ' Live round trip through a Variant() array (not a genuinely-typed Double() array) - the
-' realistic "worst case" the "V" encoder has to handle in practice, since Range.Value2
+' realistic case the encoder has to handle in practice, since Range.Value2
 ' always arrives this way, even when every element holds a number. Built with ReDim
 ' (1-based), not the VBA.Array() function - Array() returns a 0-based array, which would
 ' make ArraysIdentical report a spurious mismatch against the decoder's always-1-based
@@ -878,8 +876,8 @@ ErrHandler:
 8         TestVEncodeFromVariantArray = False
 End Function
 
-' Exercises the "V" branch's rank 3-9 handling. A genuinely-typed Double() array, so both
-' directions of this round trip go via "V". Distinct values at every position (i + 10*j +
+' Exercises arrays of 3 or more dimensions, with a genuinely-typed Double() array, which
+' arrives back as one. Distinct values at every position (i + 10*j +
 ' 100*k) so a bug in the column-major index walk (either side) would show up as a value in
 ' the wrong place, not just a wrong-shaped result.
 Function TestVFormat3DArray()
@@ -907,8 +905,8 @@ ErrHandler:
 13        TestVFormat3DArray = False
 End Function
 
-' Exercises the "R" (range) branch's integer sub-format - a UnitRange is encoded as just
-' first/step/length and reconstructed via arithmetic, rather than transmitting every element.
+' Exercises integer ranges - a UnitRange is sent as just its length, first value and step, and
+' rebuilt by arithmetic, rather than sending every element.
 Function TestRangeIntegerVsCollect()
           Dim y1 As Variant
           Dim y2 As Variant
@@ -1009,9 +1007,8 @@ ErrHandler:
 9         TestRangeWireFormat = False
 End Function
 
-' Confirms an array containing NaN/Infinity travels Excel -> Julia via the fast "V" path, and
-' Julia's own outbound encoder still correctly maps NaN -> #N/A and Infinity -> #NUM! on the
-' way back.
+' Confirms an array of Doubles containing NaN/Infinity travels Excel -> Julia unchanged, and
+' Julia's encoder maps NaN -> #N/A and Infinity -> #NUM! on the way back.
 Function TestNaNInfRoundTripViaV()
           Dim Expected(1 To 4, 1 To 1) As Variant
           Dim x(1 To 4) As Double
@@ -1158,7 +1155,7 @@ Function TestErrorsRaised() As Boolean
 12        N4 = Err.Number: D4 = Err.Description: Err.Clear
 13        x = CallFromExcel.JuliaCallHandle("thisFunctionDoesNotExist12345")
 14        N5 = Err.Number: Err.Clear
-          ' Arrays of integer vectors travel in compact form, which once bypassed the nesting check.
+          ' An array of arrays, refused where nesting isn't allowed (one of integer vectors once got through).
 15        x = CallFromExcel.JuliaEval("[[1], [2]]")
 16        N6 = Err.Number: D6 = Err.Description: Err.Clear
 17        On Error GoTo ErrHandler
@@ -1359,7 +1356,7 @@ ErrHandler:
 11        WsTest_TwoDArray = False
 End Function
 
-' Int64 arrays travel in the compact "L" format, decoded to Doubles for a worksheet.
+' Int64 arrays travel as arrays of LongLong, decoded to Doubles for a worksheet.
 Function WsTest_IntegerArrays() As Boolean
           Dim ws As Worksheet
 1         On Error GoTo ErrHandler

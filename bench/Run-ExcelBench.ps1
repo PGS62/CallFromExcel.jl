@@ -58,11 +58,18 @@ Add-Type -Namespace Win32 -Name Power -MemberDefinition '[DllImport("kernel32.dl
 $failed = $true
 
 # Excel rejects COM calls while busy (RPC_E_CALL_REJECTED, RPC_E_SERVERCALL_RETRYLATER): retry.
-function Retry([scriptblock]$Call) {
+# A rejected method call throws, but PowerShell turns a rejected property read (including
+# Range("A1"), a parameterized property) into $null: -NotNull retries those too, and a method
+# called on such a $null ($ws.Cells.Clear()) fails with "null-valued expression", also retried.
+function Retry([scriptblock]$Call, [switch]$NotNull) {
     for ($i = 0; $i -lt 300; $i++) {
-        try { return & $Call }
+        try {
+            $result = & $Call
+            if ($null -ne $result) { return , $result }   # "," : not enumerated a second time
+            if (-not $NotNull) { return }
+        }
         catch {
-            if ($_.Exception.Message -notmatch "0x80010001|0x8001010A|rejected") { throw }
+            if ($_.Exception.Message -notmatch "0x80010001|0x8001010A|rejected|null-valued expression") { throw }
             Start-Sleep -Milliseconds 200
         }
     }
@@ -88,25 +95,30 @@ function Get-PayloadFormulas([string]$name) {
 }
 
 function Measure-Formula($ws, [string]$formula, [int]$runs) {
-    $cell = Retry { $ws.Range("A1") }
+    $cell = Retry -NotNull { $ws.Range("A1") }
     Retry { [void]$ws.Cells.Clear() }
     Retry { $cell.Formula2 = $formula }          # first calculation, not counted
     $times = @()
     $values = @()
     for ($i = 0; $i -lt $runs; $i++) {
         $sw = [Diagnostics.Stopwatch]::StartNew()
-        Retry { $cell.Calculate() }
+        Retry { [void]$cell.Calculate() }        # [void]: it returns DBNull, which would join this function's output
         $times += $sw.Elapsed.TotalMilliseconds
-        $values += [string](Retry { $cell.Text })
+        $values += [string](Retry -NotNull { $cell.Text })
     }
-    $sorted = $times | Sort-Object
-    $spill = $cell.SpillingToRange
-    $size = if ($spill) { "{0}x{1}" -f $spill.Rows.Count, $spill.Columns.Count } else { "1x1" }
-    $cornerValue = Retry { $cell.Value2 }
+    $sorted = @($times | Sort-Object)
+    $size = if (Retry -NotNull { $cell.HasSpill }) {
+        Retry -NotNull {
+            $s = $cell.SpillingToRange
+            if ($null -ne $s) { $rs = $s.Rows; $cs = $s.Columns }
+            if ($null -ne $s -and $null -ne $rs -and $null -ne $cs) { $r = $rs.Count; $c = $cs.Count; if ($r -and $c) { "${r}x$c" } }
+        }
+    } else { "1x1" }
+    $cornerValue = Retry -NotNull { $cell.Value2 }
     return [pscustomobject]@{ median = $sorted[[int][math]::Floor($sorted.Count / 2)]; values = $values; size = $size; text = $values[-1]; corner = $cornerValue }
 }
 
-function Get-Median([double[]]$v) { if (-not $v) { return $null }; $s = $v | Sort-Object; return $s[[int][math]::Floor($s.Count / 2)] }
+function Get-Median([double[]]$v) { if (-not $v) { return $null }; $s = @($v | Sort-Object); return $s[[int][math]::Floor($s.Count / 2)] }
 
 $excel = New-Object -ComObject Excel.Application
 $excelPid = [uint32]0
@@ -125,9 +137,9 @@ try {
     Retry { $excel.Calculation = -4135 }         # manual: only the timed cell calculates
 
     Step "Launching Julia (--project=$repo)"
-    $launch = Retry { $out.Range("A1") }
+    $launch = Retry -NotNull { $out.Range("A1") }
     Retry { $launch.Formula2 = "=JuliaLaunch(FALSE,TRUE,""--project=$repo"",,,120)" }
-    $launchText = Retry { $launch.Text }
+    $launchText = Retry -NotNull { $launch.Text }
     Step "JuliaLaunch returned: $launchText"
     if ($launchText -match "^#|rror") { throw "JuliaLaunch failed: $launchText" }
     $ver = Retry { $excel.Evaluate('JuliaEval("string(VERSION)")') }
@@ -143,18 +155,19 @@ try {
         Retry { $data.Name = "Data" }
         $formulas = Get-PayloadFormulas $p
         Step "building payload"
-        foreach ($k in $formulas.Keys) { $f = $formulas[$k]; $c = Retry { $data.Range($k) }; Retry { $c.Formula2 = $f } }
+        foreach ($k in $formulas.Keys) { $f = $formulas[$k]; $c = Retry -NotNull { $data.Range($k) }; Retry { $c.Formula2 = $f } }
         $address = "A1:" + [char](64 + $Cols) + $Rows
-        $block = $data.Range($address)   # not via Retry: its output would enumerate the Range into cells
+        # "," : without it, the pipeline would enumerate the Range into cells, and the array into values.
+        $block = Retry -NotNull { $r = $data.Range($address); if ($null -ne $r) { , $r } }
         # Formulas -> values. Not by Copy + PasteSpecial: the clipboard hangs in a hidden Excel.
         Step "converting to values"
-        $values = $block.Value2
+        $values = Retry -NotNull { $v = $block.Value2; if ($null -ne $v) { , $v } }
         Retry { [void]$block.Clear() }
-        $block.Value2 = $values
+        Retry { $block.Value2 = $values }
         $values = $null
         Step "payload ready"
         $ref = "Data!$address"
-        $corner = Retry { $data.Range("A1").Value2 }
+        $corner = Retry -NotNull { $data.Range("A1").Value2 }
 
         $row = [ordered]@{ payload = $p; rows = $Rows; cols = $Cols; func = $Function }
         $tests = [ordered]@{
@@ -168,7 +181,7 @@ try {
             $tests["diag_$f"] = "=JuliaCallDiagTimed(""$Function"",$ref)"
             $tests["juliacall_$f"] = "=JuliaCall(""$Function"",$ref)"
         }
-        $bottomRight = Retry { $data.Range("$([char](64 + $Cols))$Rows").Value2 }
+        $bottomRight = Retry -NotNull { $data.Range("$([char](64 + $Cols))$Rows").Value2 }
         foreach ($t in $tests.Keys) {
             Step "$t"
             $m = Measure-Formula $out $tests[$t] $Runs
@@ -196,7 +209,7 @@ try {
                 if ($m.size -ne "${Rows}x${Cols}") { throw "$t returned $($m.size) ($($m.text)), expected ${Rows}x${Cols}" }
                 if ($t -ne "seq") {
                     if ($m.corner -ne $corner) { throw "$t top-left is '$($m.corner)', expected '$corner'" }
-                    $br = Retry { $out.Range("$([char](64 + $Cols))$Rows").Value2 }
+                    $br = Retry -NotNull { $out.Range("$([char](64 + $Cols))$Rows").Value2 }
                     if ($br -ne $bottomRight) { throw "$t bottom-right is '$br', expected '$bottomRight'" }
                 }
             }

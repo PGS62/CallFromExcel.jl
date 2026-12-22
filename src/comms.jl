@@ -614,6 +614,48 @@ See also `last_question`, `last_answer`, `args_from_xl`.
 answer_again() = Main.eval(Meta.parseall(last_question))
 
 """
+    last_question
+
+The last call or expression from Excel, as text: the expression passed to `JuliaEval` or
+`JuliaEvalVBA`, or for `JuliaCall` and its relatives a call such as `"f(args_from_xl...)"`
+(`"f.(args_from_xl...)"` when broadcasting, `"f(args_from_xl...; kwargs_from_xl...)"` from
+`JuliaCallNamedArgs`). `answer_again()` evaluates it again.
+
+See also `last_answer`, `args_from_xl`, `kwargs_from_xl`.
+"""
+last_question
+
+"""
+    last_answer
+
+The result of `last_question`, or if it failed, the error message that was sent back to Excel.
+
+See also `answer_again`.
+"""
+last_answer
+
+"""
+    args_from_xl
+
+The arguments of the last `JuliaCall` (or relative), as the function received them; for
+`JuliaCallNamedArgs` the positional ones. `["<unknown>"]` if the call failed before its arguments
+could be read.
+
+See also `kwargs_from_xl`, `last_question`.
+"""
+args_from_xl
+
+"""
+    kwargs_from_xl
+
+The named arguments of the last `JuliaCallNamedArgs`, as a `NamedTuple`; empty after any other
+`JuliaCall`.
+
+See also `args_from_xl`, `last_question`.
+"""
+kwargs_from_xl
+
+"""
     start_server(start::Int=2700)
 Start an HTTP server on a free local port that handles evaluation requests from Excel,
 trying up to 100 candidate ports starting from `start`. Requests to `/eval` go to

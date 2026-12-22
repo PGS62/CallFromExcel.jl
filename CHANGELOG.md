@@ -7,6 +7,7 @@ CallFromExcel is the successor to [JuliaExcel](https://github.com/PGS62/JuliaExc
 ### Changes
 
 - Large ranges travel between Excel and Julia much faster, through a new binary wire format that encodes and decodes on several threads at once. Calling `JuliaCall("identity", ...)` on a 1,000,000 x 10 range takes about 2.1 s instead of 4.1 s for numbers, 4.2 s instead of 15.4 s for a table of mostly numbers, and 8.7 s instead of 14.2 s for text. Small calls are as fast as before.
+- `?CallFromExcel` in the REPL now shows a summary of the package and its functions, with links to the documentation, instead of the README. `last_question`, `last_answer`, `args_from_xl` and `kwargs_from_xl` now have docstrings too.
 
 ### Fixes
 

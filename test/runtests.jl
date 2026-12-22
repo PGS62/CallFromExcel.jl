@@ -1663,11 +1663,12 @@ end
 # the Julia process RunTests launches to actually serve the VBA-side tests is always this exact
 # working copy - not whatever package version happens to be in the machine's default Julia
 # environment, which could silently differ from the code under test here. pkgdir gives the correct
-# folder on any machine, unlike a hard-coded path.
+# folder on any machine, unlike a hard-coded path. And "--startup-file=no": a startup.jl that adds
+# packages it can't find (Pkg.add) would otherwise add them to this package's own Project.toml.
 if get(ENV, "CI", "false") != "true" && Sys.iswindows()
     @testset "VBA test suite (modTest.RunTests in workbooks/TestCallFromExcel.xlsm, requires Excel + the C# add-in built/registered locally)" begin
         script = joinpath(@__DIR__, "..", "dotnet-addin", "vba", "Run-VbaTests.ps1")
-        project_options = "--project=$(pkgdir(CallFromExcel))"
+        project_options = "--project=$(pkgdir(CallFromExcel)) --startup-file=no"
         proc = run(ignorestatus(`powershell -ExecutionPolicy Bypass -File $script -CommandLineOptions $project_options`))
         @test proc.exitcode == 0
     end

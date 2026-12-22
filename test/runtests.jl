@@ -4,6 +4,11 @@ using Random: shuffle
 using SHA
 using Test
 
+# The process id of a made-up Excel. No process can have it - Windows ids stay far lower, and
+# OpenProcess ignores an id's last two bits, so 4321 would mean process 4320 - so the server never
+# stops serving it because that process has exited.
+const FAKE_XLPID = 0xFFFFFFFC % Int64
+
 # Must match the hash definition in dotnet-addin/Update-Dist.ps1 exactly, including the
 # docs page the add-in embeds for its IntelliSense help.
 function source_hash(projectdir)
@@ -448,15 +453,15 @@ end
     # spuriously reject this pid. show_results defaults to true (unlike display_results itself,
     # which defaults to false), and is passed through to display_results. Stop the server and reset
     # display_results afterwards so neither leaks into a later test.
-    CallFromExcel.setxlpid(4321)
+    CallFromExcel.setxlpid(FAKE_XLPID)
     CallFromExcel.comms_folder(CallFromExcel._default_commsfolder())
     isfile(CallFromExcel.portfile()) && rm(CallFromExcel.portfile())
-    CallFromExcel._attach_to_excel(true, 4321)
+    CallFromExcel._attach_to_excel(true, FAKE_XLPID)
     @test CallFromExcel.display_results() == true
-    @test CallFromExcel.server_status() == (running=true, pid=4321, port=CallFromExcel.xlport[], display_results=true)
+    @test CallFromExcel.server_status() == (running=true, pid=FAKE_XLPID, port=CallFromExcel.xlport[], display_results=true)
     CallFromExcel.stop_server()
     @test CallFromExcel.server_status().running == false
-    CallFromExcel._attach_to_excel(false, 4321)
+    CallFromExcel._attach_to_excel(false, FAKE_XLPID)
     @test CallFromExcel.display_results() == false
 
     # start_server dispatches on the request path, with no default: "/eval", "/call" and "/callkw"
@@ -532,8 +537,8 @@ end
     end
 
     # _attach_to_excel refuses to start a second, useless listener when one is already serving the
-    # same pid - starting a fresh session again for 4321 without stopping the previous one first.
-    @test_throws String CallFromExcel._attach_to_excel(true, 4321)
+    # same pid - starting a fresh session again for FAKE_XLPID without stopping the previous one first.
+    @test_throws String CallFromExcel._attach_to_excel(true, FAKE_XLPID)
     CallFromExcel.stop_server()
 
     # Another program on the port of a session that has ended (e.g. another user's, on a shared
@@ -544,7 +549,7 @@ end
     if Sys.iswindows()
         @testset "Only this Excel's Julia is believed" begin
             dll = joinpath(@__DIR__, "..", "dotnet-addin", "dist", "CallFromExcel.AddIn.dll")
-            CallFromExcel.setxlpid(4321)
+            CallFromExcel.setxlpid(FAKE_XLPID)
             CallFromExcel.comms_folder(CallFromExcel._default_commsfolder())
             CallFromExcel.start_server()
             real = read(CallFromExcel.portfile(), String)
@@ -608,12 +613,12 @@ end
             rm(portfile)
             # And it really is run at exit: in a Julia of its own, which starts a server, then exits.
             dir = mktempdir()
-            code = "using CallFromExcel; CallFromExcel.setxlpid(98765); " *
+            code = "using CallFromExcel; CallFromExcel.setxlpid($FAKE_XLPID); " *
                    "CallFromExcel.comms_folder($(repr(dir))); CallFromExcel.start_server(47950); " *
                    "print(\"written: \", isfile(CallFromExcel.portfile()))"
             output = read(`$(Base.julia_cmd()) --project=$(dirname(Base.active_project())) --startup-file=no -e $code`, String)
             @test endswith(output, "written: true")
-            @test !isfile(joinpath(dir, "Port_98765.txt"))
+            @test !isfile(joinpath(dir, "Port_$FAKE_XLPID.txt"))
         end
     end
 
@@ -621,7 +626,7 @@ end
     # Excel given the same process id can't connect to this session. A short-lived Julia stands
     # in for Excel, and the checks are made every 0.2s rather than every 5s. Also: a watcher for
     # an earlier server stands down, rather than stopping a newer one (here serving made-up pid
-    # 4321, which isn't watched).
+    # FAKE_XLPID, which isn't watched).
     if Sys.iswindows()
         @testset "Stop serving when Excel closes" begin
             CallFromExcel._watch_interval[] = 0.2
@@ -662,14 +667,14 @@ end
                 excel = dummy()
                 CallFromExcel.setxlpid(Int64(getpid(excel)))
                 CallFromExcel.start_server()
-                CallFromExcel.setxlpid(4321)
+                CallFromExcel.setxlpid(FAKE_XLPID)
                 CallFromExcel.start_server()
                 kill(excel); wait(excel)
                 @test !stopped(1.5)
             finally
                 CallFromExcel._watch_interval[] = 5.0
                 CallFromExcel.stop_server()
-                CallFromExcel.setxlpid(4321)
+                CallFromExcel.setxlpid(FAKE_XLPID)
             end
         end
     end

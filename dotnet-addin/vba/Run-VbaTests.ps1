@@ -14,8 +14,8 @@
 #     [x] Trust access to the VBA project object model
 #
 # -CommandLineOptions is passed straight through to RunTests (and from there to JuliaLaunch).
-# It defaults to --project=<this repo>. Afterwards, the Excel this script started is ended if it
-# hasn't exited by itself.
+# It defaults to --project=<this repo> --startup-file=no. Afterwards, the Excel this script started
+# is ended if it hasn't exited by itself.
 
 param(
     [string]$CommandLineOptions = "",
@@ -25,9 +25,10 @@ param(
 $ErrorActionPreference = "Stop"
 
 # By default, test this working copy's Julia code rather than whatever version of CallFromExcel the
-# default Julia environment has.
+# default Julia environment has - and without the startup file: a startup.jl that adds packages it
+# can't find (Pkg.add) would otherwise add them to this package's own Project.toml.
 if ($CommandLineOptions -eq "") {
-    $CommandLineOptions = "--project=" + (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
+    $CommandLineOptions = "--project=" + (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path + " --startup-file=no"
 }
 
 if ($XlPath -eq "") {

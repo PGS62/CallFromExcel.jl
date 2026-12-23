@@ -185,7 +185,7 @@ First release of CallFromExcel. If you're upgrading from JuliaExcel, see [Upgrad
 | Two-way: `JuliaCall("sort", column of 1,000,000 Doubles)` | 1.23 s | 0.42 s | 2.9x |
 | One-way (Julia to Excel): `JuliaEval("DataFrame(rand(Float64,(5000,1024)),:auto)")` | 10.9 s\* | 1.34 s | 8.1x |
 
-*Each test times the recalculation of a worksheet formula, averaged over several recalculations and two runs. The "mixed values" cycle through a string, a Boolean and a Double. All figures measured on the same machine as JuliaExcel 2.0.0's: Intel Core Ultra 9 288V, 32GB RAM. The DataFrame row is different: it times a single call to `JuliaEval` from VBA (`DataframePerformanceTest` in `workbooks/TestCallFromExcel.xlsm`), and \*its JuliaExcel figure is for version 2.1.2, the last version that test was run on.*
+*Each test times the recalculation of a worksheet formula, averaged over several recalculations and two runs. The "mixed values" cycle through a string, a Boolean and a Double. All figures measured on the same machine as JuliaExcel 2.0.0's: Intel Core Ultra 9 288V, 32GB RAM. The DataFrame row is different: it times a single call to `JuliaEval` from VBA (`DataframePerformanceTest` in `workbooks/CallFromExcel-Test.xlsm`), and \*its JuliaExcel figure is for version 2.1.2, the last version that test was run on.*
 
 Since those measurements, Julia decodes large ranges of numbers passed to `JuliaCall` about seven times faster: for 1,000,000 Doubles, from about 77 ms to about 11 ms. This takes about 70 ms off `=JuliaCall("sort", A1:A1000000)`.
 

@@ -1,0 +1,2 @@
+﻿Address	Formula
+A1	"=TEXTBEFORE(TEXTAFTER(CELL(""filename""),""[""),""]"")"

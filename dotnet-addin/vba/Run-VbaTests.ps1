@@ -1,10 +1,10 @@
 # Run-VbaTests.ps1
-# Runs the VBA test suite (modTest.RunTests in workbooks\TestCallFromExcel.xlsm) for the
+# Runs the VBA test suite (modTest.RunTests in workbooks\CallFromExcel-Test.xlsm) for the
 # C#/Excel-DNA add-in, in a fresh, invisible Excel instance. The workbook is opened and closed
 # without saving. No workbook needs to be open already, since RunTests itself registers the XLL
 # (Application.RegisterXLL) and creates the COM object it needs.
 #
-# The workbook's VBA source lives in vba\TestCallFromExcel.xlsm\VBA. Changes to it are pushed
+# The workbook's VBA source lives in vba\CallFromExcel-Test.xlsm\VBA. Changes to it are pushed
 # into the workbook with SolumAddins\scripts\Sync-VbaModules.ps1 (the "VBA: Push" VS Code task).
 #
 # Prerequisites:
@@ -32,7 +32,7 @@ if ($CommandLineOptions -eq "") {
 }
 
 if ($XlPath -eq "") {
-    $XlPath = Join-Path $PSScriptRoot "..\..\workbooks\TestCallFromExcel.xlsm"
+    $XlPath = Join-Path $PSScriptRoot "..\..\workbooks\CallFromExcel-Test.xlsm"
 }
 if (-not (Test-Path $XlPath)) {
     throw "Test workbook not found: $XlPath"

@@ -10,7 +10,7 @@ The C# source of CallFromExcel's Excel add-in, built with [Excel-DNA](https://ex
 | `CallFromExcel.AddIn.TestHarness\` | Wire-format tests that need no Excel, plus cross-validation against a real Julia process. |
 | `dist\` | The built add-in that users get, committed to git, with a hash of the source it was built from. |
 | `installer\` | `Install.ps1`, run by `CallFromExcel.installme()`. Installs per-user to `%APPDATA%\Microsoft\AddIns\CallFromExcel`, registers the COM server under `HKCU`, and needs no admin rights. |
-| `vba\` | `Run-VbaTests.ps1`, which runs the VBA test suite in `workbooks\TestCallFromExcel.xlsm`. |
+| `vba\` | `Run-VbaTests.ps1`, which runs the VBA test suite in `workbooks\CallFromExcel-Test.xlsm`. |
 
 ## Building
 

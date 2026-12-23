@@ -1649,7 +1649,7 @@ if Sys.iswindows()
     end
 end
 
-# The VBA-side test suite (modTest.RunTests, in workbooks\TestCallFromExcel.xlsm) exercises
+# The VBA-side test suite (modTest.RunTests, in workbooks\CallFromExcel-Test.xlsm) exercises
 # both call paths against a real Excel/Julia session (via COM automation): CallFromExcel.JuliaCall/
 # JuliaEval called from VBA code (the ComServer COM class), and =JuliaCall(...)/=JuliaEval(...)
 # called from a genuine worksheet formula (the XLL) - these are separate implementations with
@@ -1671,7 +1671,7 @@ end
 # folder on any machine, unlike a hard-coded path. And "--startup-file=no": a startup.jl that adds
 # packages it can't find (Pkg.add) would otherwise add them to this package's own Project.toml.
 if get(ENV, "CI", "false") != "true" && Sys.iswindows()
-    @testset "VBA test suite (modTest.RunTests in workbooks/TestCallFromExcel.xlsm, requires Excel + the C# add-in built/registered locally)" begin
+    @testset "VBA test suite (modTest.RunTests in workbooks/CallFromExcel-Test.xlsm, requires Excel + the C# add-in built/registered locally)" begin
         script = joinpath(@__DIR__, "..", "dotnet-addin", "vba", "Run-VbaTests.ps1")
         project_options = "--project=$(pkgdir(CallFromExcel)) --startup-file=no"
         proc = run(ignorestatus(`powershell -ExecutionPolicy Bypass -File $script -CommandLineOptions $project_options`))

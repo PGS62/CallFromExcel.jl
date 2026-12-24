@@ -2,6 +2,12 @@
 
 CallFromExcel is the successor to [JuliaExcel](https://github.com/PGS62/JuliaExcel.jl), and its version numbers start again at 0.1.0. The entries from JuliaExcel 2.4.1 down are JuliaExcel's, kept for the record of how it evolved, including its performance.
 
+## [0.2.5] - 2026-12-24
+
+### Changes
+
+- The README and documentation link to [CallFromCalc](https://github.com/TimG1964/CallFromCalc.jl), Tim Gebbels' package for calling Julia from LibreOffice Calc worksheets.
+
 ## [0.2.4] - 2026-12-22
 
 ### Changes

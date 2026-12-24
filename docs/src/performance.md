@@ -11,3 +11,5 @@ Apart from CallFromExcel's own predecessor, [JuliaExcel](https://github.com/PGS6
 JuliaComputing (now JuliaHub) made JuliaInXL open source in October 2021; it previously required a licence for commercial use. When last checked (November 2026), JuliaInXL did not support dynamic array formulas or calling Julia from VBA. Filling those gaps was why I wrote JuliaExcel, this project's predecessor, in 2021.
 
 Early versions of JuliaExcel were slower than JuliaInXL, both in latency and in moving data between Excel and Julia. That has since reversed: in tests (see `workbooks/CallFromExcel-Compare.xlsm` in the repository), CallFromExcel was between 2 and 29 times faster. For example, a simple call takes about 0.8 milliseconds with JuliaInXL and about 0.2 milliseconds with CallFromExcel. Sorting a million numbers takes about 5.5 seconds with `=jlcall("sort", A1:A1000000)` and about 0.3 seconds with `=JuliaCall("sort", A1:A1000000)`.
+
+For LibreOffice Calc rather than Excel, there is [CallFromCalc](https://github.com/TimG1964/CallFromCalc.jl), Tim Gebbels' separate package, inspired by CallFromExcel.

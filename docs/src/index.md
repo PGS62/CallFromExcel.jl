@@ -8,7 +8,7 @@ CallFromExcel is an Excel add-in that lets you use any Julia function in a works
  * Keep large or complex Julia objects - a big matrix, a fitted model, a DataFrame - in Julia, and pass them between formulas as [handles](handles.md): short strings such as `jl:Array#17@k3x9` that stand for the objects.
  * A Julia tab on Excel's ribbon starts Julia and loads your Julia files.
  * Compatible with Excel's [dynamic array formulas](https://support.microsoft.com/en-us/office/dynamic-array-formulas-and-spilled-array-behavior-205c6b06-03ba-4151-89a1-87a7eb36e531).
- * Supports 64-bit Excel for Windows (not Mac, not 32-bit Excel).
+ * Supports 64-bit Excel for Windows (not Mac, not 32-bit Excel). For LibreOffice Calc, see Tim Gebbels' [CallFromCalc](https://github.com/TimG1964/CallFromCalc.jl).
  * Run Julia under either Windows or Linux (via [WSL](https://docs.microsoft.com/en-us/windows/wsl/about)).
  * Installation doesn't need admin rights.
  * CallFromExcel is the successor to [JuliaExcel](https://github.com/PGS62/JuliaExcel.jl), with its Excel add-in rewritten from VBA to C# for speed. See [Upgrading from JuliaExcel](@ref upgrading-from-juliaexcel).
